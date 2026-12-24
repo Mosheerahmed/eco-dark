@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ECO DARK</title>
+<meta name="theme-color" content="#05070d">
+<meta name="description" content="ECO DARK store">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/assets/icon-192.png">
+<link rel="apple-touch-icon" href="/assets/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ECO DARK">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div id="splash"><img src="/assets/logo.jpg" alt=""><div class="splash-logo">ECO <span>DARK</span></div><div class="splash-bar"><i></i></div></div>
+<header id="topbar">
+  <div class="logo" onclick="go('home')">ECO <em>◉</em> <span>DARK</span></div>
+  <div class="top-actions">
+    <button class="icon-btn" id="langBtn" onclick="toggleLang()">EN</button>
+    <button class="icon-btn" onclick="go('favorites')" title="المفضلة">♥</button>
+    <button class="icon-btn" onclick="go('account')" title="حسابي">👤</button>
+    <button class="icon-btn cart-btn" onclick="go('cart')">🛒<b id="cartCount">0</b></button>
+  </div>
+</header>
+<main id="app"></main>
+<nav id="bottomnav">
+  <button data-nav="home" onclick="go('home')">⌂<small data-i18n="home">الرئيسية</small></button>
+  <button data-nav="cart" onclick="go('cart')">🛒<small data-i18n="cart">السلة</small></button>
+  <button data-nav="orders" onclick="go('orders')">🧾<small data-i18n="orders">طلباتي</small></button>
+  <button data-nav="account" onclick="go('account')">👤<small data-i18n="account">حسابي</small></button>
+</nav>
+<div id="modal" class="hidden"><div class="modal-card" id="modalCard"></div></div>
+<div id="toast" class="hidden"></div>
+<script src="/app.js"></script>
+</body>
+</html>

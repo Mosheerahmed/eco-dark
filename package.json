@@ -1,0 +1,1 @@
+{"description":"ECO DARK store — standalone, zero dependencies","engines":{"node":">=22.5"},"main":"server.js","name":"eco-dark","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}
