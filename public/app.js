@@ -59,17 +59,24 @@ function renderHome() {
   if (sort === 'rating') list.sort((a, b) => b.rating - a.rating);
   const offers = S.products.filter(p => p.on_offer);
   return `
-  <section class="hero"><img src="/assets/logo.jpg" alt="">
-    <div class="hero-in"><h1>ECO DARK</h1><p>${lang === 'ar' ? 'متجرك بتصميم زجاجي أسود' : 'Your dark glass store'}</p>
+  <section class="hero"><video src="/assets/hero.mp4" poster="/assets/hero-poster.jpg" autoplay muted loop playsinline preload="metadata"></video>
+    <div class="hero-in"><div class="wordmark"><span class="eco">ECO</span><span class="eye"></span><span class="dark">DARK</span></div>
+    <div class="logo-rule"><i></i></div>
+    <p>${lang === 'ar' ? 'متجرك بتصميم زجاجي أسود' : 'Your dark glass store'}</p>
     <button class="btn sm" onclick="installApp()">${lang === 'ar' ? 'ثبّت تطبيق ECO DARK' : 'Install ECO DARK app'}</button></div></section>
   <section class="card wallet-banner">
+    <span class="coin" style="width:26px;height:26px;top:16px;inset-inline-end:22px"></span>
+    <span class="coin" style="width:16px;height:16px;top:52px;inset-inline-end:58px;animation-delay:1.2s"></span>
+    <span class="coin" style="width:12px;height:12px;bottom:22px;inset-inline-end:34px;animation-delay:2.1s"></span>
+    <div class="wallet-eyebrow">ECO DARK WALLET</div>
     <h2>💳 ${t('wallet')}</h2>
-    <p class="mut">${t('balance')}: <b style="color:#fff">${S.user ? fmt(S.user.wallet) : '—'}</b></p>
+    <p class="mut">${t('balance')}: <b class="price">${S.user ? fmt(S.user.wallet) : '—'}</b></p>
     <div class="chips">${[50, 100, 200, 500].map(a => `<button class="chip" onclick="topup(${a})">${a}</button>`).join('')}</div>
-    <button class="btn" onclick="topup()">${t('topupNow')}</button>
-    <p class="mut">${lang === 'ar' ? '١) اطلب الشحن ٢) حوّل واتساب ٣) يتفعّل رصيدك بعد تأكيد المتجر — أو أدخل كود شحن من الأدمن في حسابك' : 'Request, confirm on WhatsApp, balance activates after store confirmation — or redeem an admin code in your account'}</p>
+    <button class="btn breathe" onclick="topup()">${t('topupNow')}</button>
+    <div class="wallet-steps"><span>${lang === 'ar' ? '١) اطلب الشحن' : '1) Request'}</span><span>${lang === 'ar' ? '٢) حوّل واتساب' : '2) WhatsApp'}</span><span>${lang === 'ar' ? '٣) يتفعّل رصيدك' : '3) Activated'}</span></div>
+    <p class="mut" style="margin-top:10px">${lang === 'ar' ? 'أو أدخل كود شحن من الأدمن في حسابك وينضاف بنفس المبلغ مباشرة' : 'Or redeem an admin top-up code in your account for the exact amount'}</p>
   </section>
-  ${offers.length ? `<h3>🔥 ${lang === 'ar' ? 'عروض مؤقتة' : 'Timed offers'}</h3><div class="grid">${offers.map(productCard).join('')}</div>` : ''}
+  ${offers.length ? `<h3 class="section-title">🔥 ${lang === 'ar' ? 'عروض مؤقتة' : 'Timed offers'}</h3><div class="grid">${offers.map(productCard).join('')}</div>` : ''}
   <input placeholder="${t('search')}" value="${esc(query)}" oninput="query=this.value;render(false)">
   <div class="chips">${cats.map(c => `<button class="chip ${cat === c ? 'on' : ''}" onclick="cat='${esc(c)}';render(false)">${esc(c)}</button>`).join('')}
     <select style="width:auto;margin:0" onchange="sort=this.value;render(false)">
@@ -77,11 +84,11 @@ function renderHome() {
       <option value="high" ${sort === 'high' ? 'selected' : ''}>السعر: الأعلى</option><option value="rating" ${sort === 'rating' ? 'selected' : ''}>الأعلى تقييمًا</option></select></div>
   <div class="grid">${list.map(productCard).join('') || `<p class="mut">${t('empty')}</p>`}</div>
   ${compare.length ? `<button class="btn" onclick="showCompare()">${t('compare')} (${compare.length})</button>` : ''}
-  ${S.plans.length ? `<h3>⭐ ${lang === 'ar' ? 'الاشتراك الشهري' : 'Monthly subscription'}</h3>` + S.plans.map(pl => `
+  ${S.plans.length ? `<h3 class="section-title">⭐ ${lang === 'ar' ? 'الاشتراك الشهري' : 'Monthly subscription'}</h3>` + S.plans.map(pl => `
     <div class="card"><div class="row"><b>${esc(pl.name)}</b><span class="price">${fmt(pl.price)}</span></div>
     <p class="mut">${esc(pl.description)} ${esc(pl.items)}</p>
     <button class="btn" onclick="subscribe(${pl.id})">${lang === 'ar' ? 'اشترك' : 'Subscribe'}</button></div>`).join('') : ''}
-  <footer>ECO DARK — ZERO EAPIRE<button class="admin-link" onclick="go('admin')">${lang === 'ar' ? 'دخول الأدمن' : 'Admin login'}</button></footer>`;
+  <footer><div class="wordmark"><span class="eco">ECO</span><span class="eye"></span><span class="dark">DARK</span></div><div class="logo-rule"><i></i></div>ZERO EAPIRE<button class="admin-link" onclick="go('admin')">${lang === 'ar' ? 'دخول الأدمن' : 'Admin login'}</button></footer>`;
 }
 
 function addCart(id) { cart[id] = (cart[id] || 0) + 1; saveCart(); toast(lang === 'ar' ? 'أُضيف للسلة ✓' : 'Added ✓'); if (view === 'cart') render(false); }
@@ -160,7 +167,7 @@ function renderCart() {
     <button class="btn ghost" onclick="topup()">${t('wallet')}</button>` : '<p class="mut">سجّل دخول لاستخدام المحفظة</p>'}
     <button class="btn" onclick="checkout()">${t('checkout')}</button>
   </div>
-  ${also.length ? `<h3>اشترى معه أيضًا</h3><div class="grid">${also.map(productCard).join('')}</div>` : ''}` : ''}`;
+  ${also.length ? `<h3 class="section-title">اشترى معه أيضًا</h3><div class="grid">${also.map(productCard).join('')}</div>` : ''}` : ''}`;
 }
 async function applyCoupon(subtotal) {
   try { const d = await api('/api/coupon', { method: 'POST', body: { code: $('#couponIn').value, subtotal } }); coupon = d.coupon; toast('طُبّق الكوبون ✓'); render(false); }
@@ -213,7 +220,7 @@ function renderAccount() {
     <button class="btn ghost" onclick="auth('/api/register')">إنشاء حساب</button></div>`;
   return `<h2>${t('account')}</h2>
   <div class="card"><b>${esc(S.user.name)}</b><p class="mut">${esc(S.user.phone || S.user.email)}</p></div>
-  <section class="card wallet-banner"><h2>💳 ${t('wallet')}</h2>
+  <section class="card wallet-banner"><div class="wallet-eyebrow">ECO DARK WALLET</div><h2>💳 ${t('wallet')}</h2>
     <p>${t('balance')}: <b class="price">${fmt(S.user.wallet)}</b></p>
     <div class="chips">${[50, 100, 200, 500].map(a => `<button class="chip" onclick="topup(${a})">${a}</button>`).join('')}</div>
     <button class="btn" onclick="topup()">${t('topupNow')}</button>
