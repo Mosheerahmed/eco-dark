@@ -16,12 +16,13 @@ jobs:
           src=/tmp/x
           if [ ! -f "$src/server.js" ]; then found=$(find /tmp/x -name server.js -print -quit); src=$(dirname "$found"); fi
           cp -a "$src"/. /tmp/y/
-          
           rm -f eco-dark-standalone.zip
+          rm -rf public
           cp -a /tmp/y/. .
           ls -la
+          ls -la public
           git config user.name github-actions
           git config user.email github-actions@github.com
           git add -A
-          git commit -m "Extract ECO DARK project" || echo no-changes
+          git commit -m "Update ECO DARK design" || echo no-changes
           git push
