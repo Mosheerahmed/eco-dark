@@ -1,0 +1,27 @@
+name: unzip
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract project
+        run: |
+          set -e
+          rm -rf /tmp/x /tmp/y
+          mkdir -p /tmp/x /tmp/y
+          unzip -o eco-dark-standalone.zip -d /tmp/x
+          src=/tmp/x
+          if [ ! -f "$src/server.js" ]; then found=$(find /tmp/x -name server.js -print -quit); src=$(dirname "$found"); fi
+          cp -a "$src"/. /tmp/y/
+          
+          rm -f eco-dark-standalone.zip
+          cp -a /tmp/y/. .
+          ls -la
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add -A
+          git commit -m "Extract ECO DARK project" || echo no-changes
+          git push
