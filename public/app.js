@@ -8,8 +8,8 @@ let compare = [];
 let view = 'home', cat = 'الكل', query = '', sort = 'new', coupon = null;
 const SYM = { USD: '$', SAR: 'ر.س', EUR: '€' };
 const T = {
-  ar: { home: 'الرئيسية', cart: 'السلة', orders: 'طلباتي', account: 'حسابي', add: 'أضف للسلة', search: 'ابحث عن منتج…', wallet: 'اشحن محفظتك', balance: 'رصيدك', topupNow: 'اشحن محفظتك الآن', out: 'نفد من المخزون', alert: 'نبّهني إذا رجع', compare: 'قارن', checkout: 'تأكيد الطلب', total: 'الإجمالي', empty: 'لا يوجد شيء هنا بعد' },
-  en: { home: 'Home', cart: 'Cart', orders: 'My Orders', account: 'Account', add: 'Add to cart', search: 'Search products…', wallet: 'Top up your wallet', balance: 'Your balance', topupNow: 'Top up now', out: 'Out of stock', alert: 'Notify me', compare: 'Compare', checkout: 'Confirm order', total: 'Total', empty: 'Nothing here yet' }
+  ar: { home: 'الرئيسية', products: 'المنتجات', cart: 'السلة', orders: 'طلباتي', account: 'حسابي', add: 'أضف للسلة', search: 'ابحث عن منتج…', wallet: 'اشحن محفظتك', balance: 'رصيدك', topupNow: 'اشحن محفظتك الآن', out: 'نفد من المخزون', alert: 'نبّهني إذا رجع', compare: 'قارن', checkout: 'تأكيد الطلب', total: 'الإجمالي', empty: 'لا يوجد شيء هنا بعد' },
+  en: { home: 'Home', products: 'Products', cart: 'Cart', orders: 'My Orders', account: 'Account', add: 'Add to cart', search: 'Search products…', wallet: 'Top up your wallet', balance: 'Your balance', topupNow: 'Top up now', out: 'Out of stock', alert: 'Notify me', compare: 'Compare', checkout: 'Confirm order', total: 'Total', empty: 'Nothing here yet' }
 };
 const t = k => T[lang][k] || k;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,10 +25,13 @@ function saveCart() { localStorage.setItem('eco_cart', JSON.stringify(cart)); $(
 function toggleLang() { lang = lang === 'ar' ? 'en' : 'ar'; localStorage.setItem('eco_lang', lang); applyLang(); render(); }
 function applyLang() {
   document.documentElement.lang = lang; document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
-  $('#langBtn').textContent = lang === 'ar' ? 'EN' : 'عربي';
+  const lt = $('#langTxt'); if (lt) lt.textContent = lang === 'ar' ? 'EN' : 'عربي';
+  const lb = $('#loginBtn'); if (lb) lb.textContent = S.user ? (lang === 'ar' ? 'حسابي' : 'Account') : (lang === 'ar' ? 'تسجيل الدخول' : 'Login');
+  const ht = $('#helloTxt'); if (ht) ht.textContent = lang === 'ar' ? 'أهلًا بك' : 'Welcome';
+  const bc = $('#bellCount'); if (bc) { bc.textContent = S.unread || 0; bc.classList.toggle('hidden', !S.unread); }
   document.querySelectorAll('[data-i18n]').forEach(e => e.textContent = t(e.dataset.i18n));
 }
-async function load() { S = await api('/api/store'); saveCart(); render(); }
+async function load() { S = await api('/api/store'); saveCart(); applyLang(); render(); }
 function go(v) { view = v; window.scrollTo(0, 0); render(); }
 function pname(p) { return lang === 'en' && p.name_en ? p.name_en : p.name; }
 function stars(r) { return r ? `<span class="stars">${'★'.repeat(Math.round(r))}${'☆'.repeat(5 - Math.round(r))} ${r}</span>` : ''; }
@@ -36,12 +39,13 @@ function stars(r) { return r ? `<span class="stars">${'★'.repeat(Math.round(r)
 function productCard(p) {
   const off = p.on_offer ? `<span class="badge">-${Math.round((1 - p.sale_price / p.price) * 100)}%</span>` : '';
   const img = p.image ? `<img src="${esc(p.image)}" alt="" loading="lazy">` : esc(p.emoji || '🛍️');
-  return `<div class="p-card">
+  return `<div class="p-card ${esc(p.color || '')}">
     <div class="p-img" onclick="openProduct(${p.id})">${img}${off}
       <button class="fav ${favs.includes(p.id) ? 'on' : ''}" onclick="event.stopPropagation();toggleFav(${p.id})">♥</button></div>
     <div class="p-body">
       <div class="p-name">${esc(pname(p))}</div>${stars(p.rating)}
       <div class="p-desc">${esc(p.description)}</div>
+      <div class="mut">${esc(p.category)} · ${lang === 'ar' ? 'المخزون' : 'Stock'} ${p.stock}${p.sold_count ? ` · <span class="sold-txt">${lang === 'ar' ? 'انباع' : 'Sold'} ${p.sold_count}</span>` : ''}</div>
       ${p.on_offer ? `<div class="mut">⏳ <span data-countdown="${esc(p.offer_ends)}"></span></div>` : ''}
       <div class="price">${fmt(p.effective_price)} ${p.on_offer ? `<span class="old">${fmt(p.price)}</span>` : ''}</div>
       ${p.stock > 0
@@ -50,45 +54,146 @@ function productCard(p) {
       <button class="btn ghost sm" onclick="toggleCompare(${p.id})">${t('compare')}${compare.includes(p.id) ? ' ✓' : ''}</button>
     </div></div>`;
 }
+function wordmarkHTML() { return `<div class="wordmark"><span class="eco">ECO</span><span class="dot">•</span><span class="dark">DARK</span></div><div class="logo-rule"><i></i></div>`; }
+function footerHTML() {
+  return `<footer>${wordmarkHTML()}
+  <p style="margin-top:12px">${lang === 'ar' ? 'جودة تليق بك · متابعة طلبك لحظة بلحظة' : 'Quality that suits you · Track your order moment by moment'}</p>
+  <p>© 2026 ZERO EAPIRE · ${lang === 'ar' ? 'جميع الحقوق محفوظة' : 'All rights reserved'}</p>
+  <button class="admin-link" onclick="go('admin')">${lang === 'ar' ? 'دخول الأدمن' : 'Admin login'}</button></footer>`;
+}
 function renderHome() {
-  const cats = ['الكل', ...new Set(S.products.map(p => p.category))];
-  let list = S.products.filter(p => (cat === 'الكل' || p.category === cat) &&
-    (!query || normAr(p.name + ' ' + p.name_en + ' ' + p.description).includes(normAr(query))));
-  if (sort === 'low') list.sort((a, b) => a.effective_price - b.effective_price);
-  if (sort === 'high') list.sort((a, b) => b.effective_price - a.effective_price);
-  if (sort === 'rating') list.sort((a, b) => b.rating - a.rating);
-  const offers = S.products.filter(p => p.on_offer);
+  const ar = lang === 'ar';
+  const featured = S.products.slice(0, 8);
+  const st = S.stats || { available: S.products.filter(p => p.stock > 0).length, running: 0, total_orders: 0 };
   return `
-  <section class="hero"><video src="/assets/hero.mp4" poster="/assets/hero-poster.jpg" autoplay muted loop playsinline preload="metadata"></video>
-    <div class="hero-in"><div class="wordmark"><span class="eco">ECO</span><span class="eye"></span><span class="dark">DARK</span></div>
-    <div class="logo-rule"><i></i></div>
-    <p>${lang === 'ar' ? 'متجرك بتصميم زجاجي أسود' : 'Your dark glass store'}</p>
-    <button class="btn sm" onclick="installApp()">${lang === 'ar' ? 'ثبّت تطبيق ECO DARK' : 'Install ECO DARK app'}</button></div></section>
+  <section class="hero"><video src="/assets/hero.mp4" poster="/assets/hero-poster.jpg" autoplay muted loop playsinline preload="metadata"></video></section>
+  <div class="hero-logo">${wordmarkHTML()}</div>
   <section class="card wallet-banner">
     <span class="coin" style="width:26px;height:26px;top:16px;inset-inline-end:22px"></span>
     <span class="coin" style="width:16px;height:16px;top:52px;inset-inline-end:58px;animation-delay:1.2s"></span>
     <span class="coin" style="width:12px;height:12px;bottom:22px;inset-inline-end:34px;animation-delay:2.1s"></span>
     <div class="wallet-eyebrow">ECO DARK WALLET</div>
-    <h2>💳 ${t('wallet')}</h2>
-    <p class="mut">${t('balance')}: <b class="price">${S.user ? fmt(S.user.wallet) : '—'}</b></p>
-    <div class="chips">${[50, 100, 200, 500].map(a => `<button class="chip" onclick="topup(${a})">${a}</button>`).join('')}</div>
-    <button class="btn breathe" onclick="topup()">${t('topupNow')}</button>
-    <div class="wallet-steps"><span>${lang === 'ar' ? '١) اطلب الشحن' : '1) Request'}</span><span>${lang === 'ar' ? '٢) حوّل واتساب' : '2) WhatsApp'}</span><span>${lang === 'ar' ? '٣) يتفعّل رصيدك' : '3) Activated'}</span></div>
-    <p class="mut" style="margin-top:10px">${lang === 'ar' ? 'أو أدخل كود شحن من الأدمن في حسابك وينضاف بنفس المبلغ مباشرة' : 'Or redeem an admin top-up code in your account for the exact amount'}</p>
+    <h2>${ar ? 'اشحن محفظتك' : 'Top up your wallet'}</h2>
+    <p class="mut">${ar ? 'ادفع طلباتك الجاية بضغطة وحدة — رصيدك جاهز متى ما احتجته' : 'Pay for your next orders in one tap — your balance is ready whenever you need it'}</p>
+    <p class="mut" style="margin-top:8px">${ar ? 'رصيدك الحالي' : 'Current balance'}: <b class="price">${S.user ? fmt(S.user.wallet) : '—'}</b></p>
+    <div class="chips">${[50, 100, 200, 500].map(x => `<button class="chip" onclick="topup(${x})">${x}</button>`).join('')}</div>
+    <button class="btn breathe" onclick="topup()">${ar ? 'اشحن محفظتك الآن' : 'Top up your wallet now'}</button>
+    <div class="wallet-steps"><span>${ar ? '1 اختر المبلغ' : '1 Choose amount'}</span><span>${ar ? '2 حوّل واتساب' : '2 Transfer via WhatsApp'}</span><span>${ar ? '3 يتفعّل رصيدك' : '3 Balance activated'}</span></div>
   </section>
-  ${offers.length ? `<h3 class="section-title">🔥 ${lang === 'ar' ? 'عروض مؤقتة' : 'Timed offers'}</h3><div class="grid">${offers.map(productCard).join('')}</div>` : ''}
-  <input placeholder="${t('search')}" value="${esc(query)}" oninput="query=this.value;render(false)">
+  ${S.user ? '' : `<section class="card"><h3 style="margin-top:0">${ar ? 'عندك حساب في ECO DARK؟' : 'Have an ECO DARK account?'}</h3>
+    <div class="two-btns" style="margin:0"><button class="btn" onclick="go('account')">${ar ? 'تسجيل دخول' : 'Login'}</button>
+    <button class="btn ghost" onclick="go('account')">${ar ? 'إنشاء حساب' : 'Create account'}</button></div></section>`}
+  ${featured.length ? `<h3 class="section-title">${ar ? 'منتج مميز' : 'Featured'}</h3>
+    <div class="carousel-wrap"><div class="carousel" id="carousel">${featured.map(productCard).join('')}</div>
+    <div class="carousel-progress"><i id="carouselBar"></i></div></div>` : ''}
+  <div class="stats">
+    <div class="stat"><b>${st.available}</b><span>${ar ? 'منتج متاح' : 'Available products'}</span></div>
+    <div class="stat"><b id="statRunning">${st.running}</b><span>${ar ? 'طلبات جارية' : 'Running orders'}</span></div>
+    <div class="stat"><b id="statTotal">${st.total_orders}</b><span>${ar ? 'إجمالي طلباتي' : 'My total orders'}</span></div>
+  </div>
+  <div class="bundle-strip"><span class="pct">10%</span><div><b>${ar ? 'خصم باقة 10%' : '10% bundle discount'}</b>
+    <p class="mut">${ar ? 'عند شراء 3 قطع أو أكثر — يُخصم تلقائيًا في السلة' : 'On 3 or more items — applied automatically in cart'}</p></div></div>
+  <section class="card"><h3 style="margin-top:0">${ar ? 'محفظتي' : 'My wallet'}</h3>
+    <p class="mut">${ar ? 'رصيدك الحالي' : 'Current balance'}: <b class="price">${S.user ? fmt(S.user.wallet) : '—'}</b></p>
+    <label>${ar ? 'كود شحن المحفظة' : 'Wallet top-up code'}</label>
+    <div class="row"><input id="homeRedeemIn" placeholder="ECO-XXXXXX-XXXXXX" style="flex:1">
+    <button class="btn sm" style="width:auto" onclick="redeemCode('homeRedeemIn')">${ar ? 'اشحن بالكود' : 'Redeem code'}</button></div>
+    <p class="mut">${ar ? 'ينضاف لمحفظتك نفس المبلغ اللي حطه الأدمن في الكود مباشرة، والكود يُستعمل مرة وحدة.' : 'The exact amount the admin put in the code is added instantly; each code works once.'}</p>
+  </section>
+  <section class="card"><h3 style="margin-top:0">${ar ? 'بطاقات الهدايا' : 'Gift cards'}</h3>
+    <div class="row"><input id="homeGiftAmt" type="number" placeholder="${ar ? 'المبلغ' : 'Amount'}" style="flex:1">
+    <button class="btn sm" style="width:auto" onclick="buyGiftAmt('homeGiftAmt')">${ar ? 'اهدِ بطاقة' : 'Gift a card'}</button></div>
+    <label>${ar ? 'عندك بطاقة هدية؟ أدخل كودها' : 'Have a gift card? Enter its code'}</label>
+    <div class="row"><input id="homeGiftIn" placeholder="ECO-XXXXXX-XXXXXX" style="flex:1">
+    <button class="btn sm" style="width:auto" onclick="redeemGift('homeGiftIn')">${ar ? 'أضفها لمحفظتي' : 'Add to my wallet'}</button></div>
+  </section>
+  <div class="two-btns">
+    <button class="btn" onclick="go('products')">${ar ? 'تصفّح المنتجات' : 'Browse products'}</button>
+    <button class="btn ghost" onclick="go('orders')">${ar ? 'تتبّع طلباتي' : 'Track my orders'}</button>
+  </div>
+  <h3 class="section-title">${ar ? 'منتجاتنا' : 'Our products'}</h3>
+  <div class="grid">${S.products.map(productCard).join('') || `<p class="mut">${t('empty')}</p>`}</div>
+  ${compare.length ? `<button class="btn" onclick="showCompare()">${t('compare')} (${compare.length})</button>` : ''}
+  <h3 class="section-title">${ar ? 'آخر طلباتي' : 'My latest orders'}</h3>
+  <div id="latestOrders"><p class="mut">${t('empty')}</p></div>
+  <section class="card install-card">${wordmarkHTML()}
+    <h3>${ar ? 'ثبّت تطبيق ECO DARK' : 'Install the ECO DARK app'}</h3>
+    <p class="mut">${ar ? 'ثبّته على شاشتك الرئيسية وافتحه كتطبيقك الخاص' : 'Install it on your home screen and open it as your own app'}</p>
+    <button class="btn" onclick="installApp()">${ar ? 'ثبّت تطبيق ECO DARK' : 'Install ECO DARK app'}</button>
+  </section>
+  ${footerHTML()}`;
+}
+function renderProducts() {
+  const ar = lang === 'ar';
+  const cats = ['الكل', ...new Set(S.products.map(p => p.category))];
+  let list = S.products.filter(p => (cat === 'الكل' || p.category === cat) &&
+    (!query || normAr(p.name + ' ' + p.name_en + ' ' + p.description).includes(normAr(query))));
+  if (sort === 'low') list = [...list].sort((x, y) => x.effective_price - y.effective_price);
+  if (sort === 'high') list = [...list].sort((x, y) => y.effective_price - x.effective_price);
+  if (sort === 'rating') list = [...list].sort((x, y) => y.rating - x.rating);
+  const offers = S.products.filter(p => p.on_offer);
+  const recent = recentViewed.map(id => S.products.find(p => p.id === id)).filter(Boolean).slice(0, 4);
+  return `<h2>${ar ? 'المنتجات' : 'Products'}</h2>
+  ${offers.length ? `<h3 class="section-title">🔥 ${ar ? 'عروض مؤقتة' : 'Timed offers'}</h3><div class="grid">${offers.map(productCard).join('')}</div>` : ''}
+  <div class="search-wrap"><input id="searchIn" placeholder="${t('search')}" value="${esc(query)}" autocomplete="off"
+    oninput="smartSearch(this.value)" onfocus="showSuggest()"><div id="suggest" class="suggest hidden"></div></div>
   <div class="chips">${cats.map(c => `<button class="chip ${cat === c ? 'on' : ''}" onclick="cat='${esc(c)}';render(false)">${esc(c)}</button>`).join('')}
     <select style="width:auto;margin:0" onchange="sort=this.value;render(false)">
-      <option value="new">الأحدث</option><option value="low" ${sort === 'low' ? 'selected' : ''}>السعر: الأقل</option>
-      <option value="high" ${sort === 'high' ? 'selected' : ''}>السعر: الأعلى</option><option value="rating" ${sort === 'rating' ? 'selected' : ''}>الأعلى تقييمًا</option></select></div>
+      <option value="new">${ar ? 'الأحدث' : 'Newest'}</option><option value="low" ${sort === 'low' ? 'selected' : ''}>${ar ? 'السعر: الأقل' : 'Price: low'}</option>
+      <option value="high" ${sort === 'high' ? 'selected' : ''}>${ar ? 'السعر: الأعلى' : 'Price: high'}</option><option value="rating" ${sort === 'rating' ? 'selected' : ''}>${ar ? 'الأعلى تقييمًا' : 'Top rated'}</option></select>
+    <button class="chip" onclick="go('favorites')">♥ ${ar ? 'المفضلة' : 'Favorites'}</button></div>
   <div class="grid">${list.map(productCard).join('') || `<p class="mut">${t('empty')}</p>`}</div>
   ${compare.length ? `<button class="btn" onclick="showCompare()">${t('compare')} (${compare.length})</button>` : ''}
-  ${S.plans.length ? `<h3 class="section-title">⭐ ${lang === 'ar' ? 'الاشتراك الشهري' : 'Monthly subscription'}</h3>` + S.plans.map(pl => `
+  ${recent.length ? `<h3 class="section-title">${ar ? 'شاهدته مؤخرًا' : 'Recently viewed'}</h3><div class="grid">${recent.map(productCard).join('')}</div>` : ''}
+  ${S.plans.length ? `<h3 class="section-title">⭐ ${ar ? 'الاشتراك الشهري' : 'Monthly subscription'}</h3>` + S.plans.map(pl => `
     <div class="card"><div class="row"><b>${esc(pl.name)}</b><span class="price">${fmt(pl.price)}</span></div>
     <p class="mut">${esc(pl.description)} ${esc(pl.items)}</p>
-    <button class="btn" onclick="subscribe(${pl.id})">${lang === 'ar' ? 'اشترك' : 'Subscribe'}</button></div>`).join('') : ''}
-  <footer><div class="wordmark"><span class="eco">ECO</span><span class="eye"></span><span class="dark">DARK</span></div><div class="logo-rule"><i></i></div>ZERO EAPIRE<button class="admin-link" onclick="go('admin')">${lang === 'ar' ? 'دخول الأدمن' : 'Admin login'}</button></footer>`;
+    <button class="btn" onclick="subscribe(${pl.id})">${ar ? 'اشترك' : 'Subscribe'}</button></div>`).join('') : ''}
+  ${footerHTML()}`;
+}
+async function fillHomeOrders() {
+  if (view !== 'home') return;
+  const ids = JSON.parse(localStorage.getItem('eco_orders') || '[]');
+  const phone = localStorage.getItem('eco_phone') || '';
+  const d = await api(`/api/my-orders?ids=${ids.join(',')}&phone=${encodeURIComponent(phone)}`).catch(() => ({ orders: [] }));
+  const box = $('#latestOrders'); if (!box) return;
+  const running = d.orders.filter(o => ['new', 'preparing', 'ready'].includes(o.status)).length;
+  const sr = $('#statRunning'), st2 = $('#statTotal');
+  if (sr && !S.user) sr.textContent = running;
+  if (st2 && !S.user) st2.textContent = d.orders.length;
+  box.innerHTML = d.orders.slice(0, 3).map(o => `<div class="card"><div class="row"><b>${lang === 'ar' ? 'طلب' : 'Order'} #${o.id}</b><span class="status">${STATUS[o.status] || o.status}</span></div>
+    <p class="mut">${o.items.map(l => `${esc(l.name)} × ${l.qty}`).join('، ')}</p>
+    ${o.gift ? '' : `<div class="row"><span>${t('total')}</span><b>${fmt(o.total)}</b></div>`}</div>`).join('') || `<p class="mut">${t('empty')}</p>`;
+}
+async function redeemCode(inputId) {
+  if (!S.user) { go('account'); return toast(lang === 'ar' ? 'سجّل دخول أولًا' : 'Login first'); }
+  try { const d = await api('/api/wallet/redeem', { method: 'POST', body: { code: document.getElementById(inputId).value } });
+    toast(`أُضيف ${fmt(d.added)} — رصيدك ${fmt(d.wallet)} ✓`); await load(); }
+  catch (e) { toast(e.message); }
+}
+async function redeemGift(inputId) {
+  if (!S.user) { go('account'); return toast(lang === 'ar' ? 'سجّل دخول أولًا' : 'Login first'); }
+  try { const d = await api('/api/gift-card/redeem', { method: 'POST', body: { code: document.getElementById(inputId).value } });
+    toast(`أُضيف ${fmt(d.added)} لمحفظتك — رصيدك ${fmt(d.wallet)} ✓`); await load(); }
+  catch (e) { toast(e.message); }
+}
+async function buyGiftAmt(inputId) {
+  if (!S.user) { go('account'); return toast(lang === 'ar' ? 'سجّل دخول أولًا' : 'Login first'); }
+  try { const d = await api('/api/gift-card/buy', { method: 'POST', body: { amount: +document.getElementById(inputId).value } });
+    openModal(`<h3>🎁 ${lang === 'ar' ? 'بطاقة هدية' : 'Gift card'}</h3><p style="text-align:center;font-size:20px;font-weight:900">${esc(d.code)}</p>
+    <p class="mut">${lang === 'ar' ? 'تتفعّل بعد تأكيد المتجر استلام المبلغ واتساب.' : 'Activated after the store confirms payment via WhatsApp.'}</p>
+    <a class="btn wa" target="_blank" href="https://wa.me/${d.whatsapp}?text=${encodeURIComponent(d.message)}">${lang === 'ar' ? 'تأكيد واتساب' : 'Confirm via WhatsApp'}</a>
+    <button class="btn ghost" onclick="closeModal();render()">إغلاق</button>`); }
+  catch (e) { toast(e.message); }
+}
+async function openNotifications() {
+  if (!S.user && !S.is_admin) { go('account'); return toast(lang === 'ar' ? 'سجّل دخول لعرض إشعاراتك' : 'Login to see notifications'); }
+  const d = await api('/api/notifications').catch(() => ({ notifications: S.notifications || [] }));
+  openModal(`<h3>🔔 ${lang === 'ar' ? 'الإشعارات' : 'Notifications'}</h3>
+    ${d.notifications.map(n => `<div class="notif-row ${n.is_read ? '' : 'unread'}"><b>${esc(n.title)}</b>${n.body ? `<p class="mut">${esc(n.body)}</p>` : ''}<p class="mut">${esc(n.created_at)}</p></div>`).join('') || `<p class="mut">${t('empty')}</p>`}
+    <button class="btn ghost" onclick="closeModal()">إغلاق</button>`);
+  await api('/api/notifications/read', { method: 'POST', body: {} }).catch(() => {});
+  S.unread = 0; applyLang();
 }
 
 function addCart(id) { cart[id] = (cart[id] || 0) + 1; saveCart(); toast(lang === 'ar' ? 'أُضيف للسلة ✓' : 'Added ✓'); if (view === 'cart') render(false); }
@@ -142,7 +247,9 @@ function renderCart() {
   const bundle = count >= 3 ? subtotal * 0.10 : 0;
   const couponDisc = coupon ? (coupon.kind === 'percent' ? subtotal * coupon.value / 100 : coupon.value) : 0;
   const total = Math.max(0, subtotal - bundle - couponDisc);
-  const also = S.products.filter(p => !cart[p.id]).slice(0, 4);
+  const alsoScores = {};
+  for (const id of Object.keys(cart)) for (const [pid, n] of Object.entries((S.also_bought || {})[id] || {})) alsoScores[pid] = (alsoScores[pid] || 0) + n;
+  const also = Object.entries(alsoScores).sort((x, y) => y[1] - x[1]).map(([pid]) => S.products.find(p => p.id == pid)).filter(p => p && !cart[p.id]).slice(0, 4);
   return `<h2>${t('cart')}</h2>
   ${lines.map(l => `<div class="card"><div class="row"><b>${esc(pname(l.p))}</b><span>${fmt(l.p.effective_price * l.qty)}</span></div>
     <div class="row" style="margin-top:8px"><div class="qty"><button onclick="setQty(${l.p.id},${l.qty - 1})">−</button><b>${l.qty}</b><button onclick="setQty(${l.p.id},${l.qty + 1})">+</button></div>
@@ -377,12 +484,14 @@ function productForm(id) {
   <label>المخزون</label><input id="pfStock" type="number" value="${p.stock ?? 0}">
   <label>رابط صورة (اختياري)</label><input id="pfImg" value="${esc(p.image || '')}">
   <label>إيموجي</label><input id="pfEmoji" value="${esc(p.emoji || '🛍️')}">
+  <label>لون البطاقة (clay / plum)</label><input id="pfColor" value="${esc(p.color || '')}">
+  <label>انباع (عدد ابتدائي)</label><input id="pfSold" type="number" value="${p.sold ?? 0}">
   <button class="btn" onclick="saveProduct(${id || 'null'})">حفظ المنتج</button>
   <button class="btn ghost" onclick="closeModal()">إلغاء</button>`);
 }
 async function saveProduct(id) {
   try { await api('/api/admin/product', { method: 'POST', body: { id, name: $('#pfName').value, name_en: $('#pfNameEn').value, description: $('#pfDesc').value,
-    category: $('#pfCat').value, price: +$('#pfPrice').value, sale_price: $('#pfSale').value === '' ? null : +$('#pfSale').value,
+    category: $('#pfCat').value, color: $('#pfColor').value, sold: +$('#pfSold').value || 0, price: +$('#pfPrice').value, sale_price: $('#pfSale').value === '' ? null : +$('#pfSale').value,
     offer_ends: $('#pfEnds').value || null, stock: +$('#pfStock').value, image: $('#pfImg').value, emoji: $('#pfEmoji').value } });
     closeModal(); toast('حُفظ المنتج ✓'); await load(); go('admin'); }
   catch (e) { toast(e.message); }
@@ -418,11 +527,13 @@ function render(scroll = true) {
   if (view === 'orders') return renderOrders();
   if (view === 'admin') return renderAdmin();
   $('#app').innerHTML =
+    view === 'products' ? renderProducts() :
     view === 'cart' ? renderCart() :
     view === 'account' ? renderAccount() :
     view === 'favorites' ? `<h2>♥ ${lang === 'ar' ? 'المفضلة' : 'Favorites'}</h2><div class="grid">${S.products.filter(p => favs.includes(p.id)).map(productCard).join('') || `<p class="mut">${t('empty')}</p>`}</div>` :
     renderHome();
   if (view === 'account') fillWallet();
+  if (view === 'home') fillHomeOrders();
   tickCountdowns();
 }
 function tickCountdowns() {
@@ -447,7 +558,7 @@ function installApp() {
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 applyLang();
 load().catch(() => toast('تعذّر تحميل المتجر'));
-setTimeout(() => $('#splash').classList.add('gone'), 1500);
+setTimeout(() => $('#splash').classList.add('gone'), 1350);
 
 /* ===== Original-parity enhancements (same look/motion as Muse original) ===== */
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -458,24 +569,7 @@ const _productCard = productCard;
 productCard = function(p){
   let html = _productCard(p);
   html = html.replace('<div class="p-card">', `<div class="p-card" data-pid="${p.id}"><span class="sheen"></span>`);
-  if ((S.best_sellers||[]).includes(p.id)) html = html.replace('</button></div>', `</button><span class="best-badge">⭐ ${lang==='ar'?'الأكثر مبيعًا':'Best seller'}</span></div>`);
-  return html;
-};
-const _renderHome = renderHome;
-renderHome = function(){
-  let html = _renderHome();
-  // smart search: normalize filter already done by original includes; re-filter note via suggestions below
-  const featured = S.products.slice(0, 8);
-  const carousel = featured.length ? `<h3 class="section-title">✨ ${lang==='ar'?'منتجات مميزة':'Featured'}</h3>
-    <div class="carousel-wrap"><div class="carousel" id="carousel">${featured.map(productCard).join('')}</div>
-    <div class="carousel-progress"><i id="carouselBar"></i></div></div>` : '';
-  html = html.replace('</section>\n  <section class="card wallet-banner">', '</section>' + carousel + '\n  <section class="card wallet-banner">');
-  const recent = recentViewed.map(id=>S.products.find(p=>p.id===id)).filter(Boolean).slice(0,4);
-  if (recent.length) html = html.replace('<footer>', `<h3 class="section-title">🕘 ${lang==='ar'?'شاهدته مؤخرًا':'Recently viewed'}</h3><div class="grid">${recent.map(productCard).join('')}</div><footer>`);
-  // search suggestions container
-  html = html.replace(/<input placeholder="[^"]*" value="[^"]*" oninput="[^"]*">/,
-    `<div class="search-wrap"><input id="searchIn" placeholder="${t('search')}" value="${esc(query)}" autocomplete="off"
-      oninput="smartSearch(this.value)" onfocus="showSuggest()"><div id="suggest" class="suggest hidden"></div></div>`);
+  if ((S.best_sellers||[]).includes(p.id) && p.sold_count) html = html.replace('</button></div>', `</button><span class="best-badge">⭐ ${lang==='ar'?'الأكثر مبيعًا':'Best seller'} · ${lang==='ar'?'انباع':'Sold'} ${p.sold_count}</span></div>`);
   return html;
 };
 function smartSearch(v){
@@ -577,7 +671,7 @@ function deliveryCard(o){
   const steps=[lang==='ar'?'تم التأكيد':'Confirmed',lang==='ar'?'تم الاستلام':'Picked up',lang==='ar'?'في الطريق':'On the way'];
   const idx=o.status==='completed'?3:o.status==='ready'?2:o.status==='preparing'?1:1;
   return `<div class="delivery"><span class="moon"></span>
-    <div class="shop"><div><div class="wordmark"><span class="eco">ECO</span><span class="eye"></span><span class="dark">DARK</span></div><div class="logo-rule"><i></i></div></div></div>
+    <div class="shop"><div><div class="wordmark"><span class="eco">ECO</span><span class="dot">•</span><span class="dark">DARK</span></div><div class="logo-rule"><i></i></div></div></div>
     <div class="parcel">📦</div><div class="scooter">🛵</div><div class="road"></div></div>
     <div class="timeline">${steps.map((s,i)=>`<div class="step ${i<idx?'done':''}">${s}</div>`).join('')}</div>`;
 }

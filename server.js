@@ -25,8 +25,10 @@ CREATE TABLE IF NOT EXISTS stock_alerts(id INTEGER PRIMARY KEY AUTOINCREMENT, pr
 CREATE TABLE IF NOT EXISTS plans(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, description TEXT, price REAL, items TEXT DEFAULT '', active INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS subscriptions(id INTEGER PRIMARY KEY AUTOINCREMENT, plan_id INTEGER, user_id INTEGER, status TEXT DEFAULT 'pending', created_at TEXT DEFAULT (datetime('now')));
 CREATE TABLE IF NOT EXISTS visits(id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT DEFAULT (datetime('now')));
+CREATE TABLE IF NOT EXISTS notifications(id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, admin INTEGER DEFAULT 0, title TEXT, body TEXT DEFAULT '', is_read INTEGER DEFAULT 0, created_at TEXT DEFAULT (datetime('now')));
 `);
 
+for (const col of ["color TEXT DEFAULT ''", "sold INTEGER DEFAULT 0"]) { try { db.exec(`ALTER TABLE products ADD COLUMN ${col}`); } catch {} }
 const getSet = (k, d = null) => { const r = db.prepare('SELECT v FROM settings WHERE k=?').get(k); return r ? r.v : d; };
 const setSet = (k, v) => db.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run(k, String(v));
 if (!getSet('currency')) setSet('currency', 'USD');
@@ -35,11 +37,21 @@ if (!getSet('whatsapp')) setSet('whatsapp', process.env.WHATSAPP_NUMBER || '9665
 function hashPass(p) { const s = crypto.randomBytes(16).toString('hex'); return s + ':' + crypto.scryptSync(p, s, 64).toString('hex'); }
 function checkPass(p, stored) { if (!stored || !stored.includes(':')) return false; const [s, h] = stored.split(':'); const x = crypto.scryptSync(p, s, 64); return crypto.timingSafeEqual(Buffer.from(h, 'hex'), x); }
 if (!getSet('admin_pass') && process.env.ADMIN_PASSWORD) setSet('admin_pass', hashPass(process.env.ADMIN_PASSWORD));
-if (db.prepare('SELECT COUNT(*) c FROM products').get().c === 0) {
-  const ins = db.prepare('INSERT INTO products(name,name_en,description,category,price,stock,emoji) VALUES(?,?,?,?,?,?,?)');
-  ins.run('عسل', 'Honey', 'منتج من متجر ECO DARK — عدّل الوصف والسعر من لوحة الأدمن.', 'عام', 0, 10, '🍯');
-  ins.run('حظر تيك توك', 'TikTok Ban Service', 'خدمة من متجر ECO DARK — عدّل الوصف والسعر من لوحة الأدمن.', 'خدمات', 0, 10, '🚫');
+// Original store data (one-time): عسل $120 stock 48 clay; حظر تيك توك $20 stock 7 «مده سريه» plum, sold 1; currency USD.
+if (!getSet('original_data_v1')) {
+  const seed = [
+    ['عسل', 'Honey', 'منتج من متجر ECO DARK', 'عام', 120, 48, '🍯', 'clay', 0],
+    ['حظر تيك توك', 'TikTok Ban Service', 'خدمة من متجر ECO DARK', 'مده سريه', 20, 7, '🚫', 'plum', 1],
+  ];
+  for (const [name, name_en, description, category, price, stock, emoji, color, sold] of seed) {
+    const ex = db.prepare('SELECT id FROM products WHERE name=?').get(name);
+    if (ex) db.prepare('UPDATE products SET name_en=?,category=?,price=?,stock=?,emoji=?,color=?,sold=?,active=1 WHERE id=?').run(name_en, category, price, stock, emoji, color, sold, ex.id);
+    else db.prepare('INSERT INTO products(name,name_en,description,category,price,stock,emoji,color,sold) VALUES(?,?,?,?,?,?,?,?,?)').run(name, name_en, description, category, price, stock, emoji, color, sold);
+  }
+  setSet('currency', 'USD');
+  setSet('original_data_v1', '1');
 }
+const notify = (userId, admin, title, body = '') => { try { db.prepare('INSERT INTO notifications(user_id,admin,title,body) VALUES(?,?,?,?)').run(userId || null, admin ? 1 : 0, title, body); } catch {} };
 
 const normLogin = s => String(s || '').trim().toLowerCase().replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[\s-]/g, '').replace(/^\+9660/, '+966').replace(/^05/, '+9665');
 const money = n => Math.round(Number(n || 0) * 100) / 100;
@@ -60,7 +72,10 @@ function publicUser(u) { return u ? { id: u.id, name: u.name, phone: u.phone, em
 function productOut(p) {
   const r = db.prepare('SELECT AVG(stars) a, COUNT(*) c FROM reviews WHERE product_id=?').get(p.id);
   const onOffer = p.sale_price != null && p.offer_ends && new Date(p.offer_ends) > new Date();
-  return { ...p, effective_price: onOffer ? p.sale_price : p.price, on_offer: !!onOffer, rating: r.c ? Math.round(r.a * 10) / 10 : 0, reviews_count: r.c };
+  const soldRows = db.prepare('SELECT items FROM orders').all();
+  let soldCount = p.sold || 0;
+  for (const o of soldRows) { try { for (const l of JSON.parse(o.items)) if (l.id === p.id) soldCount += l.qty; } catch {} }
+  return { ...p, sold_count: soldCount, effective_price: onOffer ? p.sale_price : p.price, on_offer: !!onOffer, rating: r.c ? Math.round(r.a * 10) / 10 : 0, reviews_count: r.c };
 }
 
 const routes = [];
@@ -77,12 +92,20 @@ route('GET', /^\/api\/store$/, (req, res) => {
   for(const lines of orderItems){ const ids=[...new Set(lines.map(l=>l.id))];
     for(const l of lines) sold[l.id]=(sold[l.id]||0)+l.qty;
     for(const a of ids) for(const b of ids) if(a!==b){ pairs[a]=pairs[a]||{}; pairs[a][b]=(pairs[a][b]||0)+1; } }
+  for (const p of db.prepare('SELECT id,sold FROM products').all()) if (p.sold) sold[p.id] = (sold[p.id] || 0) + p.sold;
+  const isAdmin = !!(s && s.role === 'admin');
+  const notifs = isAdmin ? db.prepare('SELECT * FROM notifications WHERE admin=1 ORDER BY id DESC LIMIT 30').all()
+    : user ? db.prepare('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 30').all(user.id) : [];
+  const myOrders = user ? db.prepare('SELECT status FROM orders WHERE user_id=?').all(user.id) : [];
   J(res, 200, {
     also_bought: pairs, best_sellers: Object.entries(sold).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([id])=>+id),
     currency: getSet('currency', 'USD'), whatsapp: getSet('whatsapp'),
-    products: db.prepare('SELECT * FROM products WHERE active=1 ORDER BY id DESC').all().map(productOut),
+    products: db.prepare('SELECT * FROM products WHERE active=1 ORDER BY id').all().map(productOut),
     plans: db.prepare('SELECT * FROM plans WHERE active=1').all(),
-    user, is_admin: !!(s && s.role === 'admin'), admin_setup_needed: !getSet('admin_pass')
+    notifications: notifs, unread: notifs.filter(n => !n.is_read).length,
+    stats: { available: db.prepare('SELECT COUNT(*) c FROM products WHERE active=1 AND stock>0').get().c,
+      running: myOrders.filter(o => ['new','preparing','ready'].includes(o.status)).length, total_orders: myOrders.length },
+    user, is_admin: isAdmin, admin_setup_needed: !getSet('admin_pass')
   });
 });
 
@@ -112,7 +135,7 @@ route('POST', /^\/api\/account$/, (req, res, b) => {
 route('POST', /^\/api\/wallet\/topup-request$/, (req, res, b) => {
   const s = session(req); if (!s || s.role !== 'customer') return err(res, 401, 'سجّل دخول أولًا');
   const amt = money(b.amount); if (amt <= 0) return err(res, 400, 'أدخل مبلغًا صحيحًا');
-  db.prepare("INSERT INTO wallet_tx(user_id,amount,kind,status,note) VALUES(?,?,'topup','pending',?)").run(s.user_id, amt, 'طلب شحن محفظة');
+  db.prepare("INSERT INTO wallet_tx(user_id,amount,kind,status,note) VALUES(?,?,'topup','pending',?)").run(s.user_id, amt, 'طلب شحن محفظة'); notify(null, 1, 'طلب شحن محفظة جديد', String(amt));
   J(res, 200, { ok: true, whatsapp: getSet('whatsapp'), message: `أنا أطلب شحن محفظتي في ECO DARK بمبلغ ${amt}` });
 });
 route('POST', /^\/api\/wallet\/redeem$/, (req, res, b) => {
@@ -126,13 +149,14 @@ route('POST', /^\/api\/wallet\/redeem$/, (req, res, b) => {
   db.prepare('UPDATE users SET wallet=wallet+? WHERE id=?').run(c.amount, s.user_id);
   db.prepare("INSERT INTO wallet_tx(user_id,amount,kind,note) VALUES(?,?,'code',?)").run(s.user_id, c.amount, 'كود شحن ' + code);
   const u = db.prepare('SELECT * FROM users WHERE id=?').get(s.user_id);
+  notify(s.user_id, 0, 'تم شحن محفظتك بالكود', `+${money(c.amount)}`);
   J(res, 200, { ok: true, added: money(c.amount), wallet: money(u.wallet) });
 });
 route('POST', /^\/api\/gift-card\/buy$/, (req, res, b) => {
   const s = session(req); if (!s || s.role !== 'customer') return err(res, 401, 'سجّل دخول أولًا');
   const amt = money(b.amount); if (amt <= 0) return err(res, 400, 'أدخل مبلغًا صحيحًا');
   let code = codeGen(); while (db.prepare('SELECT id FROM codes WHERE code=?').get(code)) code = codeGen();
-  db.prepare("INSERT INTO codes(code,kind,amount,balance,status,user_id) VALUES(?,'gift',?,?,'pending',?)").run(code, amt, amt, s.user_id);
+  db.prepare("INSERT INTO codes(code,kind,amount,balance,status,user_id) VALUES(?,'gift',?,?,'pending',?)").run(code, amt, amt, s.user_id); notify(null, 1, 'شراء بطاقة هدية جديد', `${code} — ${amt}`);
   J(res, 200, { ok: true, code, whatsapp: getSet('whatsapp'), message: `أنا اشتريت بطاقة هدية ECO DARK بمبلغ ${amt}، كودها ${code}` });
 });
 route('GET', /^\/api\/wallet$/, (req, res) => {
@@ -140,6 +164,34 @@ route('GET', /^\/api\/wallet$/, (req, res) => {
   J(res, 200, { wallet: money(db.prepare('SELECT wallet FROM users WHERE id=?').get(s.user_id).wallet),
     tx: db.prepare('SELECT * FROM wallet_tx WHERE user_id=? ORDER BY id DESC LIMIT 30').all(s.user_id),
     gift_cards: db.prepare("SELECT code,amount,balance,status FROM codes WHERE user_id=? AND kind='gift' ORDER BY id DESC").all(s.user_id) });
+});
+
+route('GET', /^\/api\/notifications$/, (req, res) => {
+  const s = session(req); if (!s) return J(res, 200, { notifications: [], unread: 0 });
+  const rows = s.role === 'admin' ? db.prepare('SELECT * FROM notifications WHERE admin=1 ORDER BY id DESC LIMIT 50').all()
+    : db.prepare('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 50').all(s.user_id);
+  J(res, 200, { notifications: rows, unread: rows.filter(n => !n.is_read).length });
+});
+route('POST', /^\/api\/notifications\/read$/, (req, res) => {
+  const s = session(req); if (!s) return err(res, 401, 'سجّل دخول أولًا');
+  if (s.role === 'admin') db.prepare('UPDATE notifications SET is_read=1 WHERE admin=1').run();
+  else db.prepare('UPDATE notifications SET is_read=1 WHERE user_id=?').run(s.user_id);
+  J(res, 200, { ok: true });
+});
+route('POST', /^\/api\/gift-card\/redeem$/, (req, res, b) => {
+  const s = session(req); if (!s || s.role !== 'customer') return err(res, 401, 'سجّل دخول أولًا');
+  const code = String(b.code || '').trim().toUpperCase();
+  const g = db.prepare("SELECT * FROM codes WHERE code=? AND kind='gift'").get(code);
+  if (!g) return err(res, 404, 'بطاقة الهدية غير موجودة');
+  if (g.status !== 'active' || g.balance <= 0) return err(res, 409, 'بطاقة الهدية غير مفعّلة أو مستعملة');
+  const amt = money(g.balance);
+  const claim = db.prepare("UPDATE codes SET balance=0, status='redeemed', user_id=? WHERE id=? AND status='active' AND balance>0").run(s.user_id, g.id);
+  if (!claim.changes) return err(res, 409, 'بطاقة الهدية مستعملة');
+  db.prepare('UPDATE users SET wallet=wallet+? WHERE id=?').run(amt, s.user_id);
+  db.prepare("INSERT INTO wallet_tx(user_id,amount,kind,note) VALUES(?,?,'gift',?)").run(s.user_id, amt, 'بطاقة هدية ' + code);
+  notify(s.user_id, 0, 'أُضيفت بطاقة هدية لمحفظتك', `+${amt}`);
+  const u = db.prepare('SELECT wallet FROM users WHERE id=?').get(s.user_id);
+  J(res, 200, { ok: true, added: amt, wallet: money(u.wallet) });
 });
 
 // --- Orders ---
@@ -197,6 +249,7 @@ route('POST', /^\/api\/orders$/, (req, res, b) => {
     .run(userId, b.name, b.phone, JSON.stringify(cart.lines), cart.subtotal, discount, total, getSet('currency', 'USD'), b.gift ? 1 : 0, b.gift_message || '', walletPaid);
   const id = Number(r.lastInsertRowid);
   const linesTxt = cart.lines.map(l => `${l.name} × ${l.qty}`).join('، ');
+  notify(null, 1, `طلب جديد #${id}`, `${b.name} — ${linesTxt}`); if (userId) notify(userId, 0, `تم تأكيد طلبك #${id}`, linesTxt);
   J(res, 200, { order_id: id, total, discount, whatsapp: getSet('whatsapp'),
     message: `أنا ${b.name}، أكّدت طلبي رقم #${id} من ECO DARK: ${linesTxt}. الإجمالي المتبقي ${total}. رقمي ${b.phone}` });
 });
@@ -219,12 +272,12 @@ route('DELETE', /^\/api\/orders\/(\d+)$/, (req, res, b, q, m) => {
   if (!isAdmin && !isOwner && !guestOk) return err(res, 403, 'لا يمكنك حذف هذا الطلب');
   if (o.status !== 'completed') for (const l of JSON.parse(o.items)) db.prepare('UPDATE products SET stock=stock+? WHERE id=?').run(l.qty, l.id);
   if (o.wallet_paid > 0 && o.user_id) { db.prepare('UPDATE users SET wallet=wallet+? WHERE id=?').run(o.wallet_paid, o.user_id); db.prepare("INSERT INTO wallet_tx(user_id,amount,kind,note) VALUES(?,?,'refund','استرداد حذف طلب')").run(o.user_id, o.wallet_paid); }
-  db.prepare('DELETE FROM orders WHERE id=?').run(o.id); J(res, 200, { ok: true });
+  db.prepare('DELETE FROM orders WHERE id=?').run(o.id); notify(isAdmin ? o.user_id : null, isAdmin ? 0 : 1, `حُذف الطلب #${o.id}`, ''); J(res, 200, { ok: true });
 });
 route('POST', /^\/api\/reviews$/, (req, res, b) => {
   const s = session(req); if (!s || s.role !== 'customer') return err(res, 401, 'سجّل دخول للتقييم');
   const u = db.prepare('SELECT name FROM users WHERE id=?').get(s.user_id);
-  db.prepare('INSERT INTO reviews(product_id,user_id,name,stars,text) VALUES(?,?,?,?,?)').run(b.product_id, s.user_id, u.name, Math.max(1, Math.min(5, b.stars || 5)), b.text || '');
+  db.prepare('INSERT INTO reviews(product_id,user_id,name,stars,text) VALUES(?,?,?,?,?)').run(b.product_id, s.user_id, u.name, Math.max(1, Math.min(5, b.stars || 5)), b.text || ''); notify(null, 1, 'تقييم جديد', u.name);
   J(res, 200, { ok: true });
 });
 route('GET', /^\/api\/reviews\/(\d+)$/, (req, res, b, q, m) => J(res, 200, { reviews: db.prepare('SELECT name,stars,text,created_at FROM reviews WHERE product_id=? ORDER BY id DESC LIMIT 50').all(m[1]) }));
@@ -240,7 +293,7 @@ route('POST', /^\/api\/subscribe$/, (req, res, b) => {
   const u = db.prepare('SELECT wallet FROM users WHERE id=?').get(s.user_id);
   let status = 'pending';
   if (u.wallet >= plan.price) { db.prepare('UPDATE users SET wallet=wallet-? WHERE id=?').run(plan.price, s.user_id); db.prepare("INSERT INTO wallet_tx(user_id,amount,kind,note) VALUES(?,?,'subscription',?)").run(s.user_id, -plan.price, plan.name); status = 'active'; }
-  db.prepare('INSERT INTO subscriptions(plan_id,user_id,status) VALUES(?,?,?)').run(plan.id, s.user_id, status);
+  db.prepare('INSERT INTO subscriptions(plan_id,user_id,status) VALUES(?,?,?)').run(plan.id, s.user_id, status); notify(null, 1, 'اشتراك شهري جديد', plan.name);
   J(res, 200, { ok: true, status, whatsapp: getSet('whatsapp'), message: `أنا اشتركت في خطة ${plan.name} في ECO DARK بسعر ${plan.price}` });
 });
 
@@ -276,10 +329,10 @@ route('GET', /^\/api\/admin\/data$/, (req, res) => {
 });
 route('POST', /^\/api\/admin\/product$/, (req, res, b) => {
   if (!adminOnly(req, res)) return;
-  const vals = [b.name, b.name_en || '', b.description || '', b.category || 'عام', money(b.price), b.sale_price === '' || b.sale_price == null ? null : money(b.sale_price), b.offer_ends || null, parseInt(b.stock) || 0, b.image || '', b.emoji || '🛍️', b.active === false ? 0 : 1];
-  if (b.id) { db.prepare('UPDATE products SET name=?,name_en=?,description=?,category=?,price=?,sale_price=?,offer_ends=?,stock=?,image=?,emoji=?,active=? WHERE id=?').run(...vals, b.id);
+  const vals = [b.name, b.name_en || '', b.description || '', b.category || 'عام', money(b.price), b.sale_price === '' || b.sale_price == null ? null : money(b.sale_price), b.offer_ends || null, parseInt(b.stock) || 0, b.image || '', b.emoji || '🛍️', b.active === false ? 0 : 1, b.color || '', parseInt(b.sold) || 0];
+  if (b.id) { db.prepare('UPDATE products SET name=?,name_en=?,description=?,category=?,price=?,sale_price=?,offer_ends=?,stock=?,image=?,emoji=?,active=?,color=?,sold=? WHERE id=?').run(...vals, b.id);
     if (vals[7] > 0) db.prepare('UPDATE stock_alerts SET notified=1 WHERE product_id=?').run(b.id);
-  } else db.prepare('INSERT INTO products(name,name_en,description,category,price,sale_price,offer_ends,stock,image,emoji,active) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(...vals);
+  } else db.prepare('INSERT INTO products(name,name_en,description,category,price,sale_price,offer_ends,stock,image,emoji,active,color,sold) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(...vals);
   J(res, 200, { ok: true });
 });
 route('DELETE', /^\/api\/admin\/product\/(\d+)$/, (req, res, b, q, m) => { if (!adminOnly(req, res)) return; db.prepare('DELETE FROM products WHERE id=?').run(m[1]); J(res, 200, { ok: true }); });
@@ -287,6 +340,8 @@ route('POST', /^\/api\/admin\/order$/, (req, res, b) => {
   if (!adminOnly(req, res)) return;
   if (b.status) db.prepare('UPDATE orders SET status=? WHERE id=?').run(b.status, b.id);
   if (b.note != null) db.prepare('UPDATE orders SET note=? WHERE id=?').run(b.note, b.id);
+  const ord = db.prepare('SELECT user_id FROM orders WHERE id=?').get(b.id);
+  if (ord && ord.user_id) notify(ord.user_id, 0, `تحديث طلبك #${b.id}`, b.status || b.note || '');
   J(res, 200, { ok: true });
 });
 route('POST', /^\/api\/admin\/settings$/, (req, res, b) => {
@@ -308,13 +363,14 @@ route('POST', /^\/api\/admin\/approve-topup$/, (req, res, b) => {
   const t = db.prepare("SELECT * FROM wallet_tx WHERE id=? AND status='pending'").get(b.id); if (!t) return err(res, 404, 'الطلب غير موجود');
   if (b.approve) { db.prepare('UPDATE users SET wallet=wallet+? WHERE id=?').run(t.amount, t.user_id); db.prepare("UPDATE wallet_tx SET status='done' WHERE id=?").run(t.id); }
   else db.prepare("UPDATE wallet_tx SET status='rejected' WHERE id=?").run(t.id);
+  notify(t.user_id, 0, b.approve ? 'تم تأكيد شحن محفظتك' : 'رُفض طلب شحن المحفظة', String(t.amount));
   J(res, 200, { ok: true });
 });
 route('POST', /^\/api\/admin\/activate-gift$/, (req, res, b) => { if (!adminOnly(req, res)) return; db.prepare("UPDATE codes SET status='active' WHERE id=? AND kind='gift'").run(b.id); J(res, 200, { ok: true }); });
 route('POST', /^\/api\/admin\/wallet-adjust$/, (req, res, b) => {
   if (!adminOnly(req, res)) return; const amt = money(b.amount);
   db.prepare('UPDATE users SET wallet=wallet+? WHERE id=?').run(amt, b.user_id);
-  db.prepare("INSERT INTO wallet_tx(user_id,amount,kind,note) VALUES(?,?,'admin',?)").run(b.user_id, amt, b.note || 'إضافة من الأدمن');
+  db.prepare("INSERT INTO wallet_tx(user_id,amount,kind,note) VALUES(?,?,'admin',?)").run(b.user_id, amt, b.note || 'إضافة من الأدمن'); notify(b.user_id, 0, 'أضاف الأدمن رصيدًا لمحفظتك', String(amt));
   J(res, 200, { ok: true });
 });
 route('POST', /^\/api\/admin\/coupon$/, (req, res, b) => {
