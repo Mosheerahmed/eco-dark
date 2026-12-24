@@ -13,7 +13,7 @@ const T = {
 };
 const t = k => T[lang][k] || k;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmt = n => `${Number(n || 0).toFixed(2)} ${SYM[S.currency] || '$'}`;
+const fmt = n => { const v = Number(n || 0).toFixed(2); return S.currency === 'SAR' ? `${v} ر.س` : `${SYM[S.currency] || '$'}${v}`; };
 async function api(path, opts = {}) {
   const r = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined });
   const d = await r.json().catch(() => ({}));
@@ -45,13 +45,12 @@ function productCard(p) {
     <div class="p-body">
       <div class="p-name">${esc(pname(p))}</div>${stars(p.rating)}
       <div class="p-desc">${esc(p.description)}</div>
-      <div class="mut">${esc(p.category)} · ${lang === 'ar' ? 'المخزون' : 'Stock'} ${p.stock}${p.sold_count ? ` · <span class="sold-txt">${lang === 'ar' ? 'انباع' : 'Sold'} ${p.sold_count}</span>` : ''}</div>
+      <div class="mut">${esc(p.category)} · ${lang === 'ar' ? 'المخزون' : 'Stock'} ${p.stock}</div>
       ${p.on_offer ? `<div class="mut">⏳ <span data-countdown="${esc(p.offer_ends)}"></span></div>` : ''}
       <div class="price">${fmt(p.effective_price)} ${p.on_offer ? `<span class="old">${fmt(p.price)}</span>` : ''}</div>
       ${p.stock > 0
         ? `<button class="btn" onclick="addCart(${p.id})">${t('add')}</button>`
         : `<div class="mut">${t('out')}</div><button class="btn ghost" onclick="stockAlert(${p.id})">${t('alert')}</button>`}
-      <button class="btn ghost sm" onclick="toggleCompare(${p.id})">${t('compare')}${compare.includes(p.id) ? ' ✓' : ''}</button>
     </div></div>`;
 }
 function wordmarkHTML() { return `<div class="wordmark"><span class="eco">ECO</span><span class="dot">•</span><span class="dark">DARK</span></div><div class="logo-rule"><i></i></div>`; }
@@ -66,8 +65,7 @@ function renderHome() {
   const featured = S.products.slice(0, 8);
   const st = S.stats || { available: S.products.filter(p => p.stock > 0).length, running: 0, total_orders: 0 };
   return `
-  <section class="hero"><video src="/assets/hero.mp4" poster="/assets/hero-poster.jpg" autoplay muted loop playsinline preload="metadata"></video></section>
-  <div class="hero-logo">${wordmarkHTML()}</div>
+  <section class="hero"><video src="/assets/hero.mp4" poster="/assets/hero-poster.jpg" autoplay muted loop playsinline preload="metadata"></video><div class="hero-in"><div class="hero-logo">${wordmarkHTML()}</div></div></section>
   <section class="card wallet-banner">
     <span class="coin" style="width:26px;height:26px;top:16px;inset-inline-end:22px"></span>
     <span class="coin" style="width:16px;height:16px;top:52px;inset-inline-end:58px;animation-delay:1.2s"></span>
@@ -83,7 +81,7 @@ function renderHome() {
   ${S.user ? '' : `<section class="card"><h3 style="margin-top:0">${ar ? 'عندك حساب في ECO DARK؟' : 'Have an ECO DARK account?'}</h3>
     <div class="two-btns" style="margin:0"><button class="btn" onclick="go('account')">${ar ? 'تسجيل دخول' : 'Login'}</button>
     <button class="btn ghost" onclick="go('account')">${ar ? 'إنشاء حساب' : 'Create account'}</button></div></section>`}
-  ${featured.length ? `<h3 class="section-title">${ar ? 'منتج مميز' : 'Featured'}</h3>
+  ${featured.length ? `
     <div class="carousel-wrap"><div class="carousel" id="carousel">${featured.map(productCard).join('')}</div>
     <div class="carousel-progress"><i id="carouselBar"></i></div></div>` : ''}
   <div class="stats">
@@ -161,7 +159,7 @@ async function fillHomeOrders() {
   const sr = $('#statRunning'), st2 = $('#statTotal');
   if (sr && !S.user) sr.textContent = running;
   if (st2 && !S.user) st2.textContent = d.orders.length;
-  box.innerHTML = d.orders.slice(0, 3).map(o => `<div class="card"><div class="row"><b>${lang === 'ar' ? 'طلب' : 'Order'} #${o.id}</b><span class="status">${STATUS[o.status] || o.status}</span></div>
+  box.innerHTML = d.orders.slice(0, 3).map(o => `<div class="card"><div class="row"><b>${lang === 'ar' ? 'طلب' : 'Order'} #${o.id}</b><span class="status">${statusTxt(o.status)}</span></div>
     <p class="mut">${o.items.map(l => `${esc(l.name)} × ${l.qty}`).join('، ')}</p>
     ${o.gift ? '' : `<div class="row"><span>${t('total')}</span><b>${fmt(o.total)}</b></div>`}</div>`).join('') || `<p class="mut">${t('empty')}</p>`;
 }
@@ -227,6 +225,7 @@ async function openProduct(id) {
   <p class="mut">${esc(p.description)}</p>
   <div class="price" style="margin:8px 0">${fmt(p.effective_price)} ${p.on_offer ? `<span class="old">${fmt(p.price)}</span>` : ''}</div>
   ${p.stock > 0 ? `<button class="btn" onclick="addCart(${p.id})">${t('add')}</button>` : `<button class="btn ghost" onclick="stockAlert(${p.id})">${t('alert')}</button>`}
+  <button class="btn ghost" onclick="toggleCompare(${p.id});closeModal();go('products')">${t('compare')}${compare.includes(p.id) ? ' ✓' : ''}</button>
   <button class="btn ghost" onclick="navigator.share?navigator.share({title:'${esc(pname(p))}',url:location.href}):(navigator.clipboard.writeText(location.href),toast('نُسخ الرابط'))">مشاركة</button>
   <h4 style="margin:14px 0 6px">التقييمات</h4>
   ${reviews.map(r => `<div class="card" style="margin:8px 0"><b>${esc(r.name)}</b> <span class="stars">${'★'.repeat(r.stars)}</span><p class="mut">${esc(r.text)}</p></div>`).join('') || '<p class="mut">لا تقييمات بعد</p>'}
@@ -256,17 +255,17 @@ function renderCart() {
     <button class="btn danger sm" onclick="setQty(${l.p.id},0)">حذف</button></div></div>`).join('') || `<p class="mut">${t('empty')}</p>`}
   ${lines.length ? `
   <div class="card">
-    <p class="mut">${count >= 3 ? '🎉 خصم حزمة ١٠٪ مفعّل' : `أضف ${3 - count} منتج لخصم حزمة ١٠٪`}</p>
+    <p class="mut">${count >= 3 ? (lang==='ar'?'🎉 خصم حزمة ١٠٪ مفعّل':'🎉 10% bundle discount active') : (lang==='ar'?`أضف ${3 - count} منتج لخصم حزمة ١٠٪`:`Add ${3 - count} more for 10% bundle discount`)}</p>
     <div class="progress"><i style="width:${Math.min(100, count / 3 * 100)}%"></i></div>
-    <div class="row"><input id="couponIn" placeholder="كوبون خصم" style="flex:1"><button class="btn sm" style="width:auto" onclick="applyCoupon(${subtotal})">تطبيق</button></div>
+    <div class="row"><input id="couponIn" placeholder="${lang==='ar'?'كوبون خصم':'Coupon code'}" style="flex:1"><button class="btn sm" style="width:auto" onclick="applyCoupon(${subtotal})">${lang==='ar'?'تطبيق':'Apply'}</button></div>
     ${coupon ? `<p class="mut">الكوبون ${esc(coupon.code)} مفعّل ✓</p>` : ''}
-    <div class="row"><span>المجموع</span><span>${fmt(subtotal)}</span></div>
-    <div class="row"><span>الخصم</span><span>−${fmt(bundle + couponDisc)}</span></div>
+    <div class="row"><span>${lang==='ar'?'المجموع':'Subtotal'}</span><span>${fmt(subtotal)}</span></div>
+    <div class="row"><span>${lang==='ar'?'الخصم':'Discount'}</span><span>−${fmt(bundle + couponDisc)}</span></div>
     <div class="row"><b>${t('total')}</b><b class="price">${fmt(total)}</b></div>
   </div>
   <div class="card"><h3>${t('checkout')}</h3>
-    <label>الاسم</label><input id="coName" value="${esc(S.user?.name || '')}">
-    <label>رقم الجوال</label><input id="coPhone" value="${esc(S.user?.phone || '')}" inputmode="tel">
+    <label>${lang==='ar'?'الاسم':'Name'}</label><input id="coName" value="${esc(S.user?.name || '')}">
+    <label>${lang==='ar'?'رقم الجوال':'Phone number'}</label><input id="coPhone" value="${esc(S.user?.phone || '')}" inputmode="tel">
     <label><input type="checkbox" id="coGift" style="width:auto" onchange="$('#giftMsg').classList.toggle('hidden',!this.checked)"> طلب كهدية (إخفاء السعر عن المستلم)</label>
     <textarea id="giftMsg" class="hidden" placeholder="رسالة الهدية…"></textarea>
     <label>كود بطاقة هدية (اختياري)</label><input id="coGiftCode" placeholder="ECO-XXXXXX-XXXXXX">
@@ -300,17 +299,19 @@ async function checkout() {
 }
 
 const STATUS = { new: 'جديد', preparing: 'قيد التجهيز', ready: 'جاهز', completed: 'مكتمل', cancelled: 'ملغي' };
+const STATUS_EN = { new: 'New', preparing: 'Preparing', ready: 'Ready', completed: 'Completed', cancelled: 'Cancelled' };
+const statusTxt = k => (lang === 'ar' ? STATUS[k] : STATUS_EN[k]) || k;
 async function renderOrders() {
   const ids = localStorage.getItem('eco_orders') || '[]'; const phone = localStorage.getItem('eco_phone') || '';
   const d = await api(`/api/my-orders?ids=${JSON.parse(ids).join(',')}&phone=${encodeURIComponent(phone)}`).catch(() => ({ orders: [] }));
   $('#app').innerHTML = `<h2>${t('orders')}</h2>` + (d.orders.map(o => `
-    <div class="card"><div class="row"><b>طلب #${o.id}</b><span class="status">${STATUS[o.status] || o.status}</span></div>
+    <div class="card"><div class="row"><b>${lang === 'ar' ? 'طلب' : 'Order'} #${o.id}</b><span class="status">${statusTxt(o.status)}</span></div>
     <p class="mut">${o.items.map(l => `${esc(l.name)} × ${l.qty}`).join('، ')}</p>
     ${o.gift ? `<p class="mut">🎁 هدية${o.gift_message ? ': ' + esc(o.gift_message) : ''} (السعر مخفي عن المستلم)</p>` : `<div class="row"><span>${t('total')}</span><b>${fmt(o.total)}</b></div>`}
     ${o.note ? `<p>📌 ${esc(o.note)}</p>` : ''}
     <p class="mut">${esc(o.created_at)}</p>
-    <a class="btn wa" target="_blank" href="https://wa.me/${S.whatsapp}?text=${encodeURIComponent(`أنا ${o.name}، أعيد تأكيد طلبي رقم #${o.id} من ECO DARK. رقمي ${o.phone}`)}">إعادة تأكيد واتساب</a>
-    <button class="btn danger" onclick="deleteOrder(${o.id},'${esc(o.phone)}')">🗑 حذف الطلب</button></div>`).join('') || `<p class="mut">${t('empty')}</p>`);
+    <a class="btn wa" target="_blank" href="https://wa.me/${S.whatsapp}?text=${encodeURIComponent(`أنا ${o.name}، أعيد تأكيد طلبي رقم #${o.id} من ECO DARK. رقمي ${o.phone}`)}">${lang === 'ar' ? 'إعادة تأكيد واتساب' : 'Re-confirm via WhatsApp'}</a>
+    <button class="btn danger" onclick="deleteOrder(${o.id},'${esc(o.phone)}')">${lang === 'ar' ? '🗑 حذف الطلب' : '🗑 Delete order'}</button></div>`).join('') || `<p class="mut">${t('empty')}</p>`);
 }
 async function deleteOrder(id, phone) {
   if (!confirm('حذف الطلب نهائيًا؟')) return;
@@ -338,7 +339,7 @@ function renderAccount() {
     <div class="row"><input id="giftAmt" type="number" placeholder="المبلغ" style="flex:1"><button class="btn sm" style="width:auto" onclick="buyGift()">شراء بطاقة</button></div>
     <div id="giftList"></div></div>
   <div class="card"><h3>إعدادات الحساب</h3>
-    <label>الاسم</label><input id="acName" value="${esc(S.user.name)}">
+    <label>${lang==='ar'?'الاسم':'Name'}</label><input id="acName" value="${esc(S.user.name)}">
     <label>كلمة المرور الحالية</label><input id="acOld" type="password">
     <label>كلمة مرور جديدة</label><input id="acNew" type="password">
     <button class="btn" onclick="saveAccount()">حفظ</button>
@@ -474,7 +475,7 @@ async function orderNote(id) { await api('/api/admin/order', { method: 'POST', b
 function productForm(id) {
   const p = AD.products.find(x => x.id === id) || {};
   openModal(`<h3>${id ? 'تعديل' : 'منتج جديد'}</h3>
-  <label>الاسم</label><input id="pfName" value="${esc(p.name || '')}">
+  <label>${lang==='ar'?'الاسم':'Name'}</label><input id="pfName" value="${esc(p.name || '')}">
   <label>الاسم بالإنجليزية</label><input id="pfNameEn" value="${esc(p.name_en || '')}">
   <label>الوصف</label><textarea id="pfDesc">${esc(p.description || '')}</textarea>
   <label>التصنيف</label><input id="pfCat" value="${esc(p.category || 'عام')}">
@@ -568,7 +569,7 @@ let recentSearch = JSON.parse(localStorage.getItem('eco_searches')||'[]');
 const _productCard = productCard;
 productCard = function(p){
   let html = _productCard(p);
-  html = html.replace('<div class="p-card">', `<div class="p-card" data-pid="${p.id}"><span class="sheen"></span>`);
+  html = html.replace(/<div class="p-card([^"]*)">/, `<div class="p-card$1" data-pid="${p.id}"><span class="sheen"></span>`);
   if ((S.best_sellers||[]).includes(p.id) && p.sold_count) html = html.replace('</button></div>', `</button><span class="best-badge">⭐ ${lang==='ar'?'الأكثر مبيعًا':'Best seller'} · ${lang==='ar'?'انباع':'Sold'} ${p.sold_count}</span></div>`);
   return html;
 };
@@ -601,7 +602,7 @@ function pickSuggest(v){
 const _addCart = addCart;
 addCart = function(id){
   const card = document.querySelector(`.p-card[data-pid="${id}"] .p-img`);
-  const cartBtn = document.querySelector('.cart-btn');
+  const cartBtn = document.querySelector('#bottomnav [data-nav="cart"]');
   if (card && cartBtn && !reduced){
     const r1 = card.getBoundingClientRect(), r2 = cartBtn.getBoundingClientRect();
     const fly = document.createElement('div'); fly.className='fly';
@@ -811,3 +812,35 @@ addEventListener('touchend',async()=>{
     try{ await load(); }catch{} el.classList.remove('spin'); }
   el.style.height='0'; pullY=null;
 });
+
+/* Admin tabs like original: home/products/manual order/orders/customers */
+let adminTab = 'home';
+const _renderAdminTabs = renderAdmin;
+renderAdmin = async function(){
+  await _renderAdminTabs();
+  if (!S.is_admin) return;
+  const app = $('#app'); if (!app || app.querySelector('.admin-tabs')) return;
+  const tabs = [['home','الرئيسية'],['products','المنتجات'],['manual','طلب يدوي'],['orders','الطلبات'],['customers','العملاء']];
+  const bar = document.createElement('div'); bar.className='chips admin-tabs';
+  bar.innerHTML = tabs.map(([k,v])=>`<button class="chip ${adminTab===k?'on':''}" onclick="adminTab='${k}';render()">${v}</button>`).join('');
+  const h2 = app.querySelector('h2'); if (h2) h2.after(bar);
+  const map = {'تقارير':'home','الإعدادات':'home','أكواد':'home','طلبات شحن':'home','كوبونات':'home','خطط':'home','تنبيهات رجوع':'home','المنتجات':'products','الطلبات':'orders','العملاء':'customers'};
+  app.querySelectorAll(':scope > .card').forEach(card=>{
+    const head = card.querySelector('h3')?.textContent || '';
+    const sec = Object.entries(map).find(([k])=>head.includes(k))?.[1] || 'home';
+    card.style.display = (adminTab===sec) ? '' : 'none';
+  });
+  if (adminTab==='manual'){
+    const d=document.createElement('div'); d.className='card';
+    d.innerHTML=`<h3>طلب يدوي</h3><label>اسم العميل</label><input id="moName"><label>رقم الجوال</label><input id="moPhone" inputmode="tel">
+    <label>المنتج</label><select id="moProduct">${S.products.map(p=>`<option value="${p.id}">${esc(pname(p))} — ${fmt(p.effective_price)}</option>`).join('')}</select>
+    <label>الكمية</label><input id="moQty" type="number" value="1" min="1">
+    <button class="btn" onclick="manualOrder()">إنشاء الطلب</button>`;
+    app.appendChild(d);
+  }
+};
+async function manualOrder(){
+  try{ const d=await api('/api/orders',{method:'POST',body:{name:$('#moName').value,phone:$('#moPhone').value,items:[{id:+$('#moProduct').value,qty:+$('#moQty').value||1}]}});
+    toast('أُنشئ الطلب #'+d.order_id+' ✓'); adminTab='orders'; render(); }
+  catch(e){ toast(e.message); }
+}

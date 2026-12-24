@@ -262,3 +262,9 @@ h1,h2,h3,h4,.wordmark,.price,.p-name,.btn{font-family:"Cairo","Tajawal",system-u
 .notif-row{padding:12px 4px;border-bottom:1px solid var(--line)}
 .notif-row.unread{background:rgba(61,185,255,.08);border-radius:12px;padding-inline:10px}
 @media(max-width:520px){#loginBtn{padding:0 11px;font-size:12.5px}.brand-txt .wordmark{font-size:18px}.brand-icon{width:41px;height:41px}.glass-pill{height:41px}}
+
+/* ===== Precision parity v3 ===== */
+.hero .hero-in{padding:24px 22px 22px}
+.hero-logo{margin:0}
+#navGlow{left:0}
+.p-card .sheen{z-index:1}
