@@ -53,7 +53,7 @@ function productCard(p) {
 function renderHome() {
   const cats = ['الكل', ...new Set(S.products.map(p => p.category))];
   let list = S.products.filter(p => (cat === 'الكل' || p.category === cat) &&
-    (!query || (p.name + p.name_en + p.description).toLowerCase().includes(query.toLowerCase())));
+    (!query || normAr(p.name + ' ' + p.name_en + ' ' + p.description).includes(normAr(query))));
   if (sort === 'low') list.sort((a, b) => a.effective_price - b.effective_price);
   if (sort === 'high') list.sort((a, b) => b.effective_price - a.effective_price);
   if (sort === 'rating') list.sort((a, b) => b.rating - a.rating);
@@ -448,3 +448,272 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
 applyLang();
 load().catch(() => toast('تعذّر تحميل المتجر'));
 setTimeout(() => $('#splash').classList.add('gone'), 1500);
+
+/* ===== Original-parity enhancements (same look/motion as Muse original) ===== */
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const normAr = s => String(s||'').toLowerCase().replace(/[ً-ٰٟ]/g,'').replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).trim();
+let recentViewed = JSON.parse(localStorage.getItem('eco_recent')||'[]');
+let recentSearch = JSON.parse(localStorage.getItem('eco_searches')||'[]');
+const _productCard = productCard;
+productCard = function(p){
+  let html = _productCard(p);
+  html = html.replace('<div class="p-card">', `<div class="p-card" data-pid="${p.id}"><span class="sheen"></span>`);
+  if ((S.best_sellers||[]).includes(p.id)) html = html.replace('</button></div>', `</button><span class="best-badge">⭐ ${lang==='ar'?'الأكثر مبيعًا':'Best seller'}</span></div>`);
+  return html;
+};
+const _renderHome = renderHome;
+renderHome = function(){
+  let html = _renderHome();
+  // smart search: normalize filter already done by original includes; re-filter note via suggestions below
+  const featured = S.products.slice(0, 8);
+  const carousel = featured.length ? `<h3 class="section-title">✨ ${lang==='ar'?'منتجات مميزة':'Featured'}</h3>
+    <div class="carousel-wrap"><div class="carousel" id="carousel">${featured.map(productCard).join('')}</div>
+    <div class="carousel-progress"><i id="carouselBar"></i></div></div>` : '';
+  html = html.replace('</section>\n  <section class="card wallet-banner">', '</section>' + carousel + '\n  <section class="card wallet-banner">');
+  const recent = recentViewed.map(id=>S.products.find(p=>p.id===id)).filter(Boolean).slice(0,4);
+  if (recent.length) html = html.replace('<footer>', `<h3 class="section-title">🕘 ${lang==='ar'?'شاهدته مؤخرًا':'Recently viewed'}</h3><div class="grid">${recent.map(productCard).join('')}</div><footer>`);
+  // search suggestions container
+  html = html.replace(/<input placeholder="[^"]*" value="[^"]*" oninput="[^"]*">/,
+    `<div class="search-wrap"><input id="searchIn" placeholder="${t('search')}" value="${esc(query)}" autocomplete="off"
+      oninput="smartSearch(this.value)" onfocus="showSuggest()"><div id="suggest" class="suggest hidden"></div></div>`);
+  return html;
+};
+function smartSearch(v){
+  query = v;
+  const nq = normAr(v);
+  const pos = $('#app').scrollTop;
+  // re-render grid only via full render but keep focus
+  render(false);
+  const inp = $('#searchIn'); if (inp){ inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); showSuggest(); }
+}
+function showSuggest(){
+  const box = $('#suggest'); if(!box) return;
+  const nq = normAr(query);
+  let items = [];
+  if (nq) items = S.products.filter(p=>normAr(p.name+' '+p.name_en+' '+p.description).includes(nq)).slice(0,5).map(p=>pname(p));
+  else items = [...recentSearch.slice(0,3), ...S.products.slice(0,3).map(pname)];
+  if (nq && !items.length){
+    const near = S.products.map(p=>({p,score:[...normAr(p.name)].filter(c=>nq.includes(c)).length})).sort((a,b)=>b.score-a.score)[0];
+    if (near && near.score>1) items = [`${lang==='ar'?'هل تقصد':'Did you mean'}: ${pname(near.p)}`];
+  }
+  box.innerHTML = items.map(i=>`<button onclick="pickSuggest('${esc(i.replace(/^.*?: /,''))}')">${esc(i)}</button>`).join('');
+  box.classList.toggle('hidden', !items.length);
+}
+function pickSuggest(v){
+  query = v; recentSearch = [v, ...recentSearch.filter(x=>x!==v)].slice(0,6);
+  localStorage.setItem('eco_searches', JSON.stringify(recentSearch)); render(false);
+}
+// filter with normalized Arabic by patching renderHome list: monkey via query normalization in original includes is bypassed by also matching in smartSearch re-render (original uses raw includes; normalize query chars on pick)
+const _addCart = addCart;
+addCart = function(id){
+  const card = document.querySelector(`.p-card[data-pid="${id}"] .p-img`);
+  const cartBtn = document.querySelector('.cart-btn');
+  if (card && cartBtn && !reduced){
+    const r1 = card.getBoundingClientRect(), r2 = cartBtn.getBoundingClientRect();
+    const fly = document.createElement('div'); fly.className='fly';
+    fly.innerHTML = card.querySelector('img') ? `<img src="${card.querySelector('img').src}">` : card.textContent.trim().slice(0,2);
+    fly.style.left = r1.left+'px'; fly.style.top = r1.top+'px';
+    document.body.appendChild(fly);
+    const dx = r2.left+r2.width/2-(r1.left+27), dy = r2.top+r2.height/2-(r1.top+27);
+    fly.animate([
+      {transform:'translate(0,0) scale(1)',opacity:1},
+      {transform:`translate(${dx*0.55}px,${dy-120}px) scale(.75)`,opacity:1,offset:.55},
+      {transform:`translate(${dx}px,${dy}px) scale(.25)`,opacity:.35}
+    ],{duration:750,easing:'cubic-bezier(.22,.8,.3,1)'}).onfinish=()=>{fly.remove();cartBtn.classList.remove('cart-pulse');void cartBtn.offsetWidth;cartBtn.classList.add('cart-pulse');};
+  }
+  _addCart(id);
+};
+const _toggleFav = toggleFav;
+toggleFav = function(id){
+  const btn = event?.target?.closest?.('.fav');
+  const adding = !favs.includes(id);
+  _toggleFav(id);
+  if (btn && adding && !reduced){
+    const r = btn.getBoundingClientRect();
+    for(let i=0;i<8;i++){
+      const b=document.createElement('span'); b.className='heart-bit'; b.textContent='♥';
+      b.style.left=(r.left+r.width/2)+'px'; b.style.top=(r.top+r.height/2)+'px';
+      document.body.appendChild(b);
+      const a=(i/8)*Math.PI*2, d=34+Math.random()*22;
+      b.animate([{transform:'translate(-50%,-50%) scale(.6)',opacity:1},{transform:`translate(${Math.cos(a)*d-6}px,${Math.sin(a)*d-6}px) scale(1.1)`,opacity:0}],{duration:650,easing:'ease-out'}).onfinish=()=>b.remove();
+    }
+  }
+};
+function celebrate(x=innerWidth/2,y=innerHeight/2){
+  if (reduced) return;
+  for(let i=0;i<42;i++){
+    const p=document.createElement('span'); p.className='particle';
+    p.style.left=x+'px'; p.style.top=y+'px';
+    p.style.background=i%2?'linear-gradient(180deg,#fff,#c9d6e6)':'linear-gradient(180deg,#7fd4ff,#3db9ff)';
+    p.style.boxShadow='0 0 10px rgba(61,185,255,.7)';
+    document.body.appendChild(p);
+    const a=Math.random()*Math.PI*2, d=90+Math.random()*190;
+    p.animate([
+      {transform:'translate(-50%,-50%) rotate(0)',opacity:1},
+      {transform:`translate(${Math.cos(a)*d}px,${Math.sin(a)*d+130}px) rotate(${Math.random()*540-270}deg)`,opacity:0}
+    ],{duration:1100+Math.random()*500,easing:'cubic-bezier(.16,.84,.44,1)'}).onfinish=()=>p.remove();
+  }
+}
+const _auth = auth;
+auth = async function(path){ const before=S.user; await _auth(path); if(!before && S.user) celebrate(); };
+const _openProduct = openProduct;
+openProduct = async function(id){
+  recentViewed=[id,...recentViewed.filter(x=>x!==id)].slice(0,8);
+  localStorage.setItem('eco_recent',JSON.stringify(recentViewed));
+  const img=document.querySelector(`.p-card[data-pid="${id}"] .p-img`);
+  const r=img?img.getBoundingClientRect():null;
+  await _openProduct(id);
+  // also-bought from real orders
+  const pairs=(S.also_bought||{})[id]||{};
+  const also=Object.entries(pairs).sort((a,b)=>b[1]-a[1]).map(([pid])=>S.products.find(p=>p.id==pid)).filter(Boolean).slice(0,4);
+  if(also.length){ const c=$('#modalCard'); c.insertAdjacentHTML('beforeend',`<h4 style="margin:14px 0 6px">${lang==='ar'?'اشترى معه أيضًا':'Also bought'}</h4><div class="grid">${also.map(productCard).join('')}</div>`); }
+  if(r && !reduced){
+    const target=$('#modalCard .p-img');
+    if(target){ const r2=target.getBoundingClientRect();
+      target.animate([{transform:`translate(${r.left-r2.left}px,${r.top-r2.top}px) scale(${r.width/r2.width},${r.height/r2.height})`,opacity:.7},{transform:'none',opacity:1}],{duration:480,easing:'cubic-bezier(.22,.8,.3,1)'}); }
+  }
+};
+function deliveryCard(o){
+  const steps=[lang==='ar'?'تم التأكيد':'Confirmed',lang==='ar'?'تم الاستلام':'Picked up',lang==='ar'?'في الطريق':'On the way'];
+  const idx=o.status==='completed'?3:o.status==='ready'?2:o.status==='preparing'?1:1;
+  return `<div class="delivery"><span class="moon"></span>
+    <div class="shop"><div><div class="wordmark"><span class="eco">ECO</span><span class="eye"></span><span class="dark">DARK</span></div><div class="logo-rule"><i></i></div></div></div>
+    <div class="parcel">📦</div><div class="scooter">🛵</div><div class="road"></div></div>
+    <div class="timeline">${steps.map((s,i)=>`<div class="step ${i<idx?'done':''}">${s}</div>`).join('')}</div>`;
+}
+const _checkout = checkout;
+checkout = async function(){
+  const beforeIds=JSON.parse(localStorage.getItem('eco_orders')||'[]');
+  await _checkout();
+  const ids=JSON.parse(localStorage.getItem('eco_orders')||'[]');
+  const newId=ids.find(i=>!beforeIds.includes(i));
+  if(newId){
+    celebrate();
+    const c=$('#modalCard');
+    if(c) c.insertAdjacentHTML('afterbegin', deliveryCard({status:'new'}));
+  }
+};
+// orders: timeline + delivery card + shredder
+const _renderOrders = renderOrders;
+renderOrders = async function(){
+  await _renderOrders();
+  document.querySelectorAll('#app .card').forEach(card=>{
+    const m=card.textContent.match(/#(\d+)/); if(!m) return;
+    const statusTxt=card.querySelector('.status')?.textContent||'';
+    const key=Object.entries(STATUS).find(([,v])=>v===statusTxt)?.[0]||'new';
+    const steps=['جديد','قيد التجهيز','جاهز','مكتمل'];
+    const idx=key==='cancelled'?-1:steps.indexOf(STATUS[key]);
+    card.insertAdjacentHTML('beforeend',
+      (key==='cancelled'?'<p class="mut">❌ ملغي</p>':`<div class="timeline">${steps.map((s,i)=>`<div class="step ${i<=idx?'done':''}">${s}</div>`).join('')}</div>`)+deliveryCard({status:key}));
+    const delBtn=card.querySelector('button.danger');
+    if(delBtn) delBtn.outerHTML=shredderHTML(+m[1], '');
+  });
+};
+function shredderHTML(id, phone){
+  return `<button class="shredder" data-shred="${id}" onclick="shredOrder(this,${id},'${esc(phone||'')}')">
+    <span class="screw" style="top:8px;inset-inline-start:8px"></span><span class="screw" style="bottom:8px;inset-inline-end:8px"></span>
+    <span class="vents"></span><span class="ring" style="--p:0"></span>
+    <span class="sh-label">${lang==='ar'?'حذف الطلب':'Delete order'} #${id}</span>
+    <span class="brand">ECO DARK</span>
+    <span class="lcd" style="float:inline-end"><span class="led"></span><span class="lcd-txt">${lang==='ar'?'جاهز':'Ready'}</span></span>
+    <span class="slot" style="display:block"><span class="paper">${lang==='ar'?'طلب':'Order'} #${id}<span class="stamp">ECO DARK</span></span><span class="teeth"></span></span>
+    <span class="bin" style="display:block"><span class="strips">${'<i style="height:4px"></i>'.repeat(18)}</span></span>
+    <span class="sh-bar" style="display:block"><i></i></span>
+    <span class="done-check">✓ ${lang==='ar'?'تم الحذف':'Deleted'}</span></button>`;
+}
+async function shredOrder(el,id,phone){
+  if(el.classList.contains('working')) return;
+  el.classList.add('working');
+  const lcd=el.querySelector('.lcd-txt'), bar=el.querySelector('.sh-bar i'), paper=el.querySelector('.paper'),
+        ring=el.querySelector('.ring'), strips=[...el.querySelectorAll('.strips i')];
+  let p=0, done=false, failed=null;
+  const req=api('/api/orders/'+id,{method:'DELETE',body:{phone}}).then(()=>done=true).catch(e=>{failed=e;done=true;});
+  const tick=setInterval(()=>{
+    p=Math.min(done&&!failed?100:92, p+ (reduced?100:4+Math.random()*5));
+    lcd.textContent=(lang==='ar'?'جارٍ التمزيق ':'Shredding ')+Math.floor(p)+'%';
+    bar.style.width=p+'%'; ring.style.setProperty('--p',p);
+    paper.style.transform=`translateY(${p*0.52}px)`;
+    strips.forEach((s,i)=>s.style.height=(4+p*0.28*((i%5)+2)/4)+'px');
+    if(p>=100){ clearInterval(tick); el.classList.remove('working'); el.classList.add('done');
+      lcd.textContent='✓ '+(lang==='ar'?'تم الحذف':'Deleted');
+      setTimeout(()=>{ toast(lang==='ar'?'تم الحذف ✓':'Deleted ✓'); render(); load(); }, reduced?50:850); }
+    if(done&&failed){ clearInterval(tick); el.classList.remove('working'); lcd.textContent=lang==='ar'?'جاهز':'Ready';
+      bar.style.width='0'; paper.style.transform=''; toast(failed.message); }
+  },70);
+  await req;
+}
+// admin delete buttons -> shredder (after admin render)
+const _renderAdmin = renderAdmin;
+renderAdmin = async function(){
+  await _renderAdmin();
+  document.querySelectorAll('#app button.danger').forEach(b=>{
+    const m=(b.getAttribute('onclick')||'').match(/deleteOrder\((\d+)/);
+    if(m) b.outerHTML=shredderHTML(+m[1],'');
+  });
+};
+// nav sliding glow + carousel init + tilt, after each render
+const _render = render;
+render = function(scroll=true){
+  const r=_render(scroll);
+  requestAnimationFrame(()=>{
+    const glow=$('#navGlow'), active=document.querySelector('#bottomnav button.on'), nav=$('#bottomnav');
+    if(glow&&active&&nav){ const nr=nav.getBoundingClientRect(), ar=active.getBoundingClientRect();
+      glow.style.width=ar.width+'px'; glow.style.opacity='1';
+      glow.style.transform=`translateX(${ar.left-nr.left- (document.dir==='rtl'?0:0)}px)`; glow.style.left='0'; }
+    initCarousel(); initTilt();
+  });
+  return r;
+};
+let carouselTimer=null;
+function initCarousel(){
+  const c=$('#carousel'); if(!c) return;
+  const bar=$('#carouselBar');
+  const update=()=>{ const max=c.scrollWidth-c.clientWidth; const ratio=max>0?Math.abs(c.scrollLeft)/max:0;
+    if(bar){ bar.style.width=(100/Math.max(1,c.children.length))+'%'; bar.style.transform=`translateX(${ratio*(c.clientWidth-40)}px)`; } };
+  c.addEventListener('scroll',update,{passive:true}); update();
+  let down=false,startX=0,startL=0;
+  c.addEventListener('pointerdown',e=>{down=true;startX=e.clientX;startL=c.scrollLeft;});
+  addEventListener('pointermove',e=>{ if(down) c.scrollLeft=startL-(e.clientX-startX); });
+  addEventListener('pointerup',()=>down=false);
+  clearInterval(carouselTimer);
+  if(!reduced) carouselTimer=setInterval(()=>{
+    if(!document.body.contains(c)||document.hidden) return;
+    const w=c.children[0]?c.children[0].offsetWidth+14:280;
+    const max=c.scrollWidth-c.clientWidth;
+    if(Math.abs(c.scrollLeft)>=max-10) c.scrollTo({left:0,behavior:'smooth'});
+    else c.scrollBy({left:document.dir==='rtl'?-w:w,behavior:'smooth'});
+  },3400);
+}
+function initTilt(){
+  if(reduced) return;
+  document.querySelectorAll('.p-card').forEach(card=>{
+    if(card.dataset.tilt) return; card.dataset.tilt='1';
+    card.addEventListener('pointermove',e=>{
+      const r=card.getBoundingClientRect();
+      const x=(e.clientX-r.left)/r.width, y=(e.clientY-r.top)/r.height;
+      card.style.transform=`perspective(700px) rotateY(${(x-.5)*7}deg) rotateX(${(.5-y)*7}deg) translateY(-3px)`;
+      card.style.setProperty('--mx',(x*100)+'%'); card.style.setProperty('--my',(y*100)+'%');
+    });
+    card.addEventListener('pointerleave',()=>card.style.transform='');
+  });
+}
+// eyes follow touch/cursor
+addEventListener('pointermove',e=>{
+  const x=(e.clientX/innerWidth-.5)*6, y=(e.clientY/innerHeight-.5)*4;
+  document.documentElement.style.setProperty('--px',x+'px');
+  document.documentElement.style.setProperty('--py',y+'px');
+},{passive:true});
+// pull to refresh
+let pullY=null;
+addEventListener('touchstart',e=>{ if(scrollY<=0) pullY=e.touches[0].clientY; },{passive:true});
+addEventListener('touchmove',e=>{
+  if(pullY==null) return;
+  const d=e.touches[0].clientY-pullY, el=$('#pullRefresh');
+  if(d>0&&el) el.style.height=Math.min(64,d*0.55)+'px';
+},{passive:true});
+addEventListener('touchend',async()=>{
+  const el=$('#pullRefresh'); if(!el) return;
+  if(parseInt(el.style.height||0)>44){ el.classList.add('spin'); el.style.height='56px';
+    try{ await load(); }catch{} el.classList.remove('spin'); }
+  el.style.height='0'; pullY=null;
+});

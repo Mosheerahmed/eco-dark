@@ -72,7 +72,13 @@ route('GET', /^\/api\/store$/, (req, res) => {
   db.prepare('INSERT INTO visits DEFAULT VALUES').run();
   const s = session(req);
   const user = s && s.role === 'customer' ? publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(s.user_id)) : null;
+  const orderItems = db.prepare('SELECT items FROM orders').all().map(o=>{try{return JSON.parse(o.items)}catch{return[]}});
+  const sold={}, pairs={};
+  for(const lines of orderItems){ const ids=[...new Set(lines.map(l=>l.id))];
+    for(const l of lines) sold[l.id]=(sold[l.id]||0)+l.qty;
+    for(const a of ids) for(const b of ids) if(a!==b){ pairs[a]=pairs[a]||{}; pairs[a][b]=(pairs[a][b]||0)+1; } }
   J(res, 200, {
+    also_bought: pairs, best_sellers: Object.entries(sold).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([id])=>+id),
     currency: getSet('currency', 'USD'), whatsapp: getSet('whatsapp'),
     products: db.prepare('SELECT * FROM products WHERE active=1 ORDER BY id DESC').all().map(productOut),
     plans: db.prepare('SELECT * FROM plans WHERE active=1').all(),
@@ -248,7 +254,13 @@ route('POST', /^\/api\/admin\/login$/, (req, res, b) => {
 route('GET', /^\/api\/admin\/data$/, (req, res) => {
   if (!adminOnly(req, res)) return;
   const sales = d => db.prepare(`SELECT COALESCE(SUM(total),0) t, COUNT(*) c FROM orders WHERE status!='cancelled' AND created_at>=datetime('now','-${d} days')`).get();
+  const orderItems = db.prepare('SELECT items FROM orders').all().map(o=>{try{return JSON.parse(o.items)}catch{return[]}});
+  const sold={}, pairs={};
+  for(const lines of orderItems){ const ids=[...new Set(lines.map(l=>l.id))];
+    for(const l of lines) sold[l.id]=(sold[l.id]||0)+l.qty;
+    for(const a of ids) for(const b of ids) if(a!==b){ pairs[a]=pairs[a]||{}; pairs[a][b]=(pairs[a][b]||0)+1; } }
   J(res, 200, {
+    also_bought: pairs, best_sellers: Object.entries(sold).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([id])=>+id),
     currency: getSet('currency', 'USD'), whatsapp: getSet('whatsapp'),
     products: db.prepare('SELECT * FROM products ORDER BY id DESC').all().map(productOut),
     orders: db.prepare('SELECT * FROM orders ORDER BY id DESC LIMIT 200').all().map(o => ({ ...o, items: JSON.parse(o.items) })),
